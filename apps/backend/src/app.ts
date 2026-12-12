@@ -14,6 +14,8 @@ import { createAuthRouter } from './routes/auth.routes.js';
 import { createBookingRouter } from './routes/booking.routes.js';
 import { createEventRouter } from './routes/event.routes.js';
 import { createHealthRouter } from './routes/health.routes.js';
+import { createOrganizerRouter } from './routes/organizer.routes.js';
+import { createPaymentRouter } from './routes/payment.routes.js';
 import { createTicketRouter } from './routes/ticket.routes.js';
 import { logger } from './utils/logger.js';
 
@@ -22,6 +24,7 @@ const CSRF_EXEMPT_PATHS = new Set([
   '/api/auth/register',
   '/api/auth/forgot-password',
   '/api/auth/reset-password',
+  '/api/payments/webhook',
 ]);
 
 export function createApp(): Express {
@@ -71,7 +74,14 @@ export function createApp(): Express {
     app.use(pinoHttp({ logger }));
   }
 
-  app.use(express.json({ limit: '100kb' }));
+  app.use(
+    express.json({
+      limit: '100kb',
+      verify: (req, _res, buf) => {
+        (req as Request & { rawBody?: string }).rawBody = buf.toString('utf8');
+      },
+    }),
+  );
   app.use(cookieParser());
   app.use('/api', createApiRateLimiter());
 
@@ -97,8 +107,10 @@ export function createApp(): Express {
     swaggerUi.setup(openApiSpec),
   );
   app.use('/api/auth', createAuthRouter());
+  app.use('/api/organizers', createOrganizerRouter());
   app.use('/api/events', createEventRouter());
   app.use('/api/bookings', createBookingRouter());
+  app.use('/api/payments', createPaymentRouter());
   app.use('/api/tickets', createTicketRouter());
   app.use('/api/admin', createAdminRouter());
 

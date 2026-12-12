@@ -10,6 +10,7 @@ export function createAdminRouter(): Router {
 
   router.get('/overview', asyncHandler(adminController.getAdminOverview));
   router.get('/bookings', asyncHandler(adminController.getAdminBookings));
+  router.get('/payments', asyncHandler(adminController.getAdminPayments));
   router.get('/audit-logs', asyncHandler(adminController.getAuditLogs));
   router.get('/notifications', asyncHandler(adminController.getNotificationStatus));
 

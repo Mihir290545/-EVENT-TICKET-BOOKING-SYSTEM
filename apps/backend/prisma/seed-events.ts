@@ -3,6 +3,36 @@ import { prisma } from '../src/config/prisma.js';
 
 dotenv.config();
 
+const ORGANIZERS = [
+  {
+    name: 'Atelier NCPA Collective',
+    slug: 'atelier-ncpa',
+    description:
+      'Producers of intimate acoustic recitals, chamber music salons, and contemporary stage repertory across historic Indian auditoriums.',
+    contactEmail: 'curators@atelierncpa.example',
+    contactPhone: '+91 22 6622 3737',
+    website: 'https://vyora.example/organizers/atelier-ncpa',
+  },
+  {
+    name: 'Craft & Spatial Forum',
+    slug: 'craft-spatial-forum',
+    description:
+      'An independent symposium and workshop group bringing architects, typographers, and civic designers together.',
+    contactEmail: 'hello@craftspatial.example',
+    contactPhone: '+91 11 4120 9800',
+    website: 'https://vyora.example/organizers/craft-spatial-forum',
+  },
+  {
+    name: 'Deccan Cultural Guild',
+    slug: 'deccan-cultural-guild',
+    description:
+      'Seasonal heritage festivals, culinary salons, and twilight sporting gatherings across Jaipur and Hyderabad.',
+    contactEmail: 'concierge@deccanguild.example',
+    contactPhone: '+91 40 2331 5500',
+    website: 'https://vyora.example/organizers/deccan-cultural-guild',
+  },
+];
+
 const CURATED_EVENTS = [
   {
     eventCode: 'VYR-CON-101',
@@ -14,7 +44,9 @@ const CURATED_EVENTS = [
     daysAhead: 14,
     ticketPricePaise: 185000,
     totalCapacity: 180,
-    imageUrl: 'https://images.unsplash.com/photo-1514525253161-7a46d19cd819?auto=format&fit=crop&w=1200&q=80',
+    organizerSlug: 'atelier-ncpa',
+    imageUrl:
+      'https://images.unsplash.com/photo-1514525253161-7a46d19cd819?auto=format&fit=crop&w=1200&q=80',
   },
   {
     eventCode: 'VYR-CNF-204',
@@ -26,7 +58,9 @@ const CURATED_EVENTS = [
     daysAhead: 21,
     ticketPricePaise: 240000,
     totalCapacity: 240,
-    imageUrl: 'https://images.unsplash.com/photo-1540575467063-178a50c2df87?auto=format&fit=crop&w=1200&q=80',
+    organizerSlug: 'craft-spatial-forum',
+    imageUrl:
+      'https://images.unsplash.com/photo-1540575467063-178a50c2df87?auto=format&fit=crop&w=1200&q=80',
   },
   {
     eventCode: 'VYR-THE-309',
@@ -38,7 +72,9 @@ const CURATED_EVENTS = [
     daysAhead: 9,
     ticketPricePaise: 95000,
     totalCapacity: 140,
-    imageUrl: 'https://images.unsplash.com/photo-1503095396549-807759245b35?auto=format&fit=crop&w=1200&q=80',
+    organizerSlug: 'atelier-ncpa',
+    imageUrl:
+      'https://images.unsplash.com/photo-1503095396549-807759245b35?auto=format&fit=crop&w=1200&q=80',
   },
   {
     eventCode: 'VYR-WRK-412',
@@ -49,8 +85,10 @@ const CURATED_EVENTS = [
     category: 'WORKSHOP' as const,
     daysAhead: 17,
     ticketPricePaise: 120000,
-    totalCapacity: 28,
-    imageUrl: 'https://images.unsplash.com/photo-1513364776144-60967b0f800f?auto=format&fit=crop&w=1200&q=80',
+    totalCapacity: 40,
+    organizerSlug: 'craft-spatial-forum',
+    imageUrl:
+      'https://images.unsplash.com/photo-1513364776144-60967b0f800f?auto=format&fit=crop&w=1200&q=80',
   },
   {
     eventCode: 'VYR-FES-518',
@@ -62,7 +100,9 @@ const CURATED_EVENTS = [
     daysAhead: 28,
     ticketPricePaise: 320000,
     totalCapacity: 300,
-    imageUrl: 'https://images.unsplash.com/photo-1470229722913-7c0e2dbbafd3?auto=format&fit=crop&w=1200&q=80',
+    organizerSlug: 'deccan-cultural-guild',
+    imageUrl:
+      'https://images.unsplash.com/photo-1470229722913-7c0e2dbbafd3?auto=format&fit=crop&w=1200&q=80',
   },
   {
     eventCode: 'VYR-SPT-602',
@@ -74,16 +114,52 @@ const CURATED_EVENTS = [
     daysAhead: 35,
     ticketPricePaise: 150000,
     totalCapacity: 400,
-    imageUrl: 'https://images.unsplash.com/photo-1461896836934-ffe607ba8211?auto=format&fit=crop&w=1200&q=80',
+    organizerSlug: 'deccan-cultural-guild',
+    imageUrl:
+      'https://images.unsplash.com/photo-1461896836934-ffe607ba8211?auto=format&fit=crop&w=1200&q=80',
+  },
+  {
+    eventCode: 'VYR-OPN-705',
+    name: 'Sunday Courtyard Architecture Walk (Open Entry)',
+    description:
+      'Complimentary guided architectural walk exploring lime-plaster restoration, shaded verandas, and civic courtyards.',
+    venue: 'Kala Ghoda Precinct, Mumbai',
+    category: 'OTHER' as const,
+    daysAhead: 12,
+    ticketPricePaise: 0,
+    totalCapacity: 40,
+    organizerSlug: 'craft-spatial-forum',
+    imageUrl:
+      'https://images.unsplash.com/photo-1518998053901-5348d3961a04?auto=format&fit=crop&w=1200&q=80',
   },
 ];
 
 async function seedEvents(): Promise<void> {
+  const orgMap = new Map<string, string>();
+  for (const org of ORGANIZERS) {
+    const record = await prisma.organizer.upsert({
+      where: { slug: org.slug },
+      update: {
+        name: org.name,
+        description: org.description,
+        contactEmail: org.contactEmail,
+        contactPhone: org.contactPhone,
+        website: org.website,
+      },
+      create: org,
+    });
+    orgMap.set(org.slug, record.id);
+  }
+
   for (const item of CURATED_EVENTS) {
     const eventDate = new Date(Date.now() + item.daysAhead * 24 * 60 * 60 * 1000);
+    const organizerId = orgMap.get(item.organizerSlug) ?? null;
+
     await prisma.event.upsert({
       where: { eventCode: item.eventCode },
-      update: {},
+      update: {
+        organizerId,
+      },
       create: {
         eventCode: item.eventCode,
         name: item.name,
@@ -95,11 +171,12 @@ async function seedEvents(): Promise<void> {
         totalCapacity: item.totalCapacity,
         seatsAvailable: item.totalCapacity,
         imageUrl: item.imageUrl,
+        organizerId,
         status: 'ACTIVE',
       },
     });
   }
-  console.log(`Seeded ${CURATED_EVENTS.length} curated upcoming VYORA events.`);
+  console.log(`Seeded ${ORGANIZERS.length} organizers and ${CURATED_EVENTS.length} curated VYORA events.`);
 }
 
 seedEvents()

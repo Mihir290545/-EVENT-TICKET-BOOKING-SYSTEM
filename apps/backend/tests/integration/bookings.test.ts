@@ -52,7 +52,9 @@ describe('Bookings, Price Integrity, Concurrency & Cancellation', () => {
     expect(valid.body.booking.ticketCount).toBe(2);
     expect(valid.body.booking.unitPricePaise).toBe(50000);
     expect(valid.body.booking.totalPricePaise).toBe(100000);
-    expect(valid.body.booking.tickets).toHaveLength(2);
+    // Paid event must NOT issue valid entry passes until payment is verified
+    expect(valid.body.booking.status).toBe('PENDING_PAYMENT');
+    expect(valid.body.booking.tickets).toHaveLength(0);
 
     const eventAfter = await prisma.event.findUniqueOrThrow({ where: { id: eventId } });
     expect(eventAfter.seatsAvailable).toBe(8);

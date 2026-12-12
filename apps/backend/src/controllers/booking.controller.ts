@@ -35,11 +35,22 @@ export async function cancelBooking(req: Request, res: Response): Promise<void> 
   res.status(200).json({ booking: result });
 }
 
+export async function lookupTicketQr(req: Request, res: Response): Promise<void> {
+  const token = typeof req.query.token === 'string' ? req.query.token : undefined;
+  const ticketCode = typeof req.query.ticketCode === 'string' ? req.query.ticketCode : undefined;
+  if (!token && !ticketCode) {
+    throw new AppError(400, 'MISSING_TICKET_QUERY', 'Provide token or ticketCode query parameter');
+  }
+  const result = await ticketService.lookupTicketStatus({ token, ticketCode });
+  res.status(200).json(result);
+}
+
 export async function verifyTicketQr(req: Request, res: Response): Promise<void> {
   const result = await ticketService.verifyAndCheckInTicket({
     token: req.body.token,
     ticketCode: req.body.ticketCode,
     verifierUserId: req.user!.id,
+    verifierRole: req.user!.role,
     ipAddress: req.ip,
   });
   res.status(200).json(result);

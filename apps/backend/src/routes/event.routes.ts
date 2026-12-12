@@ -22,20 +22,20 @@ export function createEventRouter(): Router {
 
   router.post(
     '/',
-    requireRole('ADMIN'),
+    requireRole('ADMIN', 'ORGANIZER'),
     validateBody(createEventSchema),
     asyncHandler(eventController.createEvent),
   );
   router.put(
     '/:id',
-    requireRole('ADMIN'),
+    requireRole('ADMIN', 'ORGANIZER'),
     validateBody(updateEventSchema),
     asyncHandler(eventController.updateEvent),
   );
-  router.delete('/:id', requireRole('ADMIN'), asyncHandler(eventController.deleteEvent));
+  router.delete('/:id', requireRole('ADMIN', 'ORGANIZER'), asyncHandler(eventController.deleteEvent));
   router.post(
     '/:id/add-seats',
-    requireRole('ADMIN'),
+    requireRole('ADMIN', 'ORGANIZER'),
     validateBody(addSeatsSchema),
     asyncHandler(eventController.addSeats),
   );

@@ -16,7 +16,11 @@ function parseUuid(raw: string | string[] | undefined): string {
 }
 
 export async function createEvent(req: Request, res: Response): Promise<void> {
-  const event = await eventService.createEvent(req.body, req.user!.id, req.ip);
+  const event = await eventService.createEvent(
+    req.body,
+    { id: req.user!.id, role: req.user!.role },
+    req.ip,
+  );
   res.status(201).json({ event });
 }
 
@@ -29,13 +33,18 @@ export async function listEvents(req: Request, res: Response): Promise<void> {
     | 'price_asc'
     | 'price_desc'
     | undefined;
-  const includePast = req.query.includePast === 'true' && req.user?.role === 'ADMIN';
+  const includePast =
+    req.query.includePast === 'true' &&
+    (req.user?.role === 'ADMIN' || req.user?.role === 'ORGANIZER');
+  const onlyOwned = req.query.onlyOwned === 'true' && req.user?.role === 'ORGANIZER';
 
   const result = await eventService.listUpcomingEvents({
     page: Number.isFinite(page) ? page : 1,
     limit: Number.isFinite(limit) ? limit : 12,
     sortBy,
     includePast,
+    actor: req.user,
+    onlyOwned,
   });
   res.status(200).json(result);
 }
@@ -63,6 +72,7 @@ export async function searchEvents(req: Request, res: Response): Promise<void> {
     name: typeof req.query.name === 'string' ? req.query.name : undefined,
     venue: typeof req.query.venue === 'string' ? req.query.venue : undefined,
     category,
+    organizerId: typeof req.query.organizerId === 'string' ? req.query.organizerId : undefined,
     startDate: typeof req.query.startDate === 'string' ? req.query.startDate : undefined,
     endDate: typeof req.query.endDate === 'string' ? req.query.endDate : undefined,
     minPrice,
@@ -70,7 +80,9 @@ export async function searchEvents(req: Request, res: Response): Promise<void> {
     page: Number.isFinite(page) ? page : 1,
     limit: Number.isFinite(limit) ? limit : 12,
     sortBy,
-    includePast: req.query.includePast === 'true' && req.user?.role === 'ADMIN',
+    includePast:
+      req.query.includePast === 'true' &&
+      (req.user?.role === 'ADMIN' || req.user?.role === 'ORGANIZER'),
   });
   res.status(200).json(result);
 }
@@ -83,19 +95,33 @@ export async function getEvent(req: Request, res: Response): Promise<void> {
 
 export async function updateEvent(req: Request, res: Response): Promise<void> {
   const id = parseUuid(req.params.id);
-  const event = await eventService.updateEvent(id, req.body, req.user!.id, req.ip);
+  const event = await eventService.updateEvent(
+    id,
+    req.body,
+    { id: req.user!.id, role: req.user!.role },
+    req.ip,
+  );
   res.status(200).json({ event });
 }
 
 export async function deleteEvent(req: Request, res: Response): Promise<void> {
   const id = parseUuid(req.params.id);
-  const result = await eventService.deleteEvent(id, req.user!.id, req.ip);
+  const result = await eventService.deleteEvent(
+    id,
+    { id: req.user!.id, role: req.user!.role },
+    req.ip,
+  );
   res.status(200).json(result);
 }
 
 export async function addSeats(req: Request, res: Response): Promise<void> {
   const id = parseUuid(req.params.id);
-  const event = await eventService.addSeatsToEvent(id, req.body.seats, req.user!.id, req.ip);
+  const event = await eventService.addSeatsToEvent(
+    id,
+    req.body.seats,
+    { id: req.user!.id, role: req.user!.role },
+    req.ip,
+  );
   res.status(200).json({ event });
 }
 
@@ -105,6 +131,9 @@ export async function bookTickets(req: Request, res: Response): Promise<void> {
     userId: req.user!.id,
     eventId: id,
     tickets: req.body.tickets,
+    attendeeName: req.body.attendeeName,
+    attendeePhone: req.body.attendeePhone,
+    attendeeEmail: req.body.attendeeEmail,
     ipAddress: req.ip,
   });
   res.status(201).json({ booking });

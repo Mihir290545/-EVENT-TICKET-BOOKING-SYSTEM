@@ -32,7 +32,7 @@ describe('Email Notification Module & Failure Resilience', () => {
         venue: 'Botanical Lawn',
         category: 'CONCERT',
         eventDate: new Date(Date.now() + 6 * 24 * 60 * 60 * 1000).toISOString(),
-        ticketPrice: 900,
+        ticketPrice: 0,
         totalCapacity: 40,
       });
 

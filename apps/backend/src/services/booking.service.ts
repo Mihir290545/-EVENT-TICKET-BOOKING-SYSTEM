@@ -1,196 +1,50 @@
-import crypto from 'node:crypto';
-import QRCode from 'qrcode';
 import { prisma } from '../config/prisma.js';
 import { AppError } from '../errors/AppError.js';
 import { enqueueEmailNotification } from '../jobs/email.queue.js';
-import { buildSignedQrToken } from '../utils/qrCrypto.js';
-import { hashOpaqueToken } from '../utils/tokens.js';
+import { buildMobileVerificationUrl, buildSignedQrToken } from '../utils/qrCrypto.js';
 import { recordAuditLog } from './audit.service.js';
+import {
+  generateQrDataUrl,
+  initiateCheckout,
+  releaseExpiredPaymentHolds,
+} from './payment.service.js';
 
-const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-
-function randomCodeSegment(length: number): string {
-  const bytes = crypto.randomBytes(length);
-  let out = '';
-  for (let i = 0; i < length; i++) {
-    out += CODE_ALPHABET[(bytes[i] ?? 0) % CODE_ALPHABET.length];
-  }
-  return out;
-}
-
-function generateBookingReference(): string {
-  return `VYR-BKG-${crypto.randomBytes(4).toString('hex').toUpperCase()}`;
-}
-
-export async function generateQrDataUrl(qrToken: string): Promise<string> {
-  return QRCode.toDataURL(qrToken, {
-    errorCorrectionLevel: 'M',
-    margin: 2,
-    width: 240,
-    color: {
-      dark: '#193B32',
-      light: '#F4F0E7',
-    },
-  });
-}
-
+/**
+ * Assignment-compatible booking endpoint:
+ * - Free events confirm immediately and issue valid QR passes.
+ * - Paid events initiate a temporary seat hold (PENDING_PAYMENT) and payment order;
+ *   valid QR passes are only issued after backend payment verification.
+ */
 export async function bookEventTickets(params: {
   userId: string;
   eventId: string;
   tickets: number;
+  attendeeName?: string;
+  attendeePhone?: string;
+  attendeeEmail?: string;
   ipAddress?: string;
 }) {
-  const { userId, eventId, tickets, ipAddress } = params;
+  const user = await prisma.user.findUniqueOrThrow({ where: { id: params.userId } });
 
-  const created = await prisma.$transaction(async (tx) => {
-    const lockedEvents = await tx.$queryRaw<
-      Array<{
-        id: string;
-        name: string;
-        event_code: string;
-        venue: string;
-        event_date: Date;
-        ticket_price_paise: number;
-        seats_available: number;
-        status: string;
-        deleted_at: Date | null;
-      }>
-    >`SELECT id, name, event_code, venue, event_date, ticket_price_paise, seats_available, status, deleted_at FROM events WHERE id = ${eventId}::uuid FOR UPDATE`;
-
-    const event = lockedEvents[0];
-    if (!event || event.status !== 'ACTIVE' || event.deleted_at !== null) {
-      throw new AppError(404, 'EVENT_NOT_FOUND', 'Event not found or no longer available');
-    }
-
-    if (event.event_date.getTime() <= Date.now()) {
-      throw new AppError(400, 'PAST_EVENT', 'Cannot book tickets for an event that has already started');
-    }
-
-    if (event.seats_available < tickets) {
-      throw new AppError(
-        409,
-        'INSUFFICIENT_SEATS',
-        event.seats_available === 0
-          ? 'This event is sold out'
-          : `Only ${event.seats_available} seat(s) remaining`,
-      );
-    }
-
-    const updatedRows = await tx.$executeRaw`
-      UPDATE events
-      SET seats_available = seats_available - ${tickets}, updated_at = NOW()
-      WHERE id = ${eventId}::uuid AND seats_available >= ${tickets}
-    `;
-
-    if (updatedRows !== 1) {
-      throw new AppError(409, 'INSUFFICIENT_SEATS', 'Not enough seats available');
-    }
-
-    const unitPricePaise = event.ticket_price_paise;
-    const totalPricePaise = unitPricePaise * tickets;
-    const bookingReference = generateBookingReference();
-
-    const booking = await tx.booking.create({
-      data: {
-        bookingReference,
-        userId,
-        eventId,
-        ticketCount: tickets,
-        unitPricePaise,
-        totalPricePaise,
-        status: 'CONFIRMED',
-      },
-    });
-
-    const generatedTickets: Array<{
-      id: string;
-      ticketCode: string;
-      status: string;
-      qrToken: string;
-    }> = [];
-
-    for (let i = 0; i < tickets; i++) {
-      const ticketId = crypto.randomUUID();
-      const rawToken = buildSignedQrToken(ticketId, eventId, booking.id);
-      const tokenHash = hashOpaqueToken(rawToken);
-      const ticketCode = `VYR-${randomCodeSegment(4)}-${randomCodeSegment(4)}`;
-
-      const instance = await tx.ticketInstance.create({
-        data: {
-          id: ticketId,
-          bookingId: booking.id,
-          eventId,
-          ticketCode,
-          qrTokenHash: tokenHash,
-          status: 'VALID',
-        },
-      });
-      generatedTickets.push({
-        id: instance.id,
-        ticketCode: instance.ticketCode,
-        status: instance.status,
-        qrToken: rawToken,
-      });
-    }
-
-    const user = await tx.user.findUniqueOrThrow({ where: { id: userId } });
-    return { booking, event, user, generatedTickets };
-  });
-
-  const ticketsWithQr = await Promise.all(
-    created.generatedTickets.map(async (t) => ({
-      ...t,
-      qrDataUrl: await generateQrDataUrl(t.qrToken),
-    })),
-  );
-
-  await recordAuditLog({
-    actorUserId: userId,
-    action: 'BOOKING_CREATED',
-    entityType: 'BOOKING',
-    entityId: created.booking.id,
-    metadata: {
-      eventId,
-      ticketCount: tickets,
-      totalPricePaise: created.booking.totalPricePaise,
-    },
-    ipAddress,
-  });
-
-  await enqueueEmailNotification({
-    userId,
-    bookingId: created.booking.id,
-    type: 'BOOKING_CONFIRMED',
-    idempotencyKey: `booking-confirmed:${created.booking.id}`,
-    payload: {
-      to: created.user.email,
-      subject: `VYORA Booking Confirmed — ${created.event.name} (${created.booking.bookingReference})`,
-      text: `Booking Reference: ${created.booking.bookingReference}\nEvent: ${created.event.name}\nVenue: ${created.event.venue}\nTickets: ${tickets}\nTotal: INR ${(created.booking.totalPricePaise / 100).toFixed(2)}`,
-      html: `<h2>Booking Confirmed</h2><p><strong>Reference:</strong> ${created.booking.bookingReference}</p><p><strong>Event:</strong> ${created.event.name} (${created.event.venue})</p><p><strong>Tickets:</strong> ${tickets}</p><p><strong>Total Paid:</strong> INR ${(created.booking.totalPricePaise / 100).toFixed(2)}</p>`,
-    },
+  const checkout = await initiateCheckout({
+    userId: params.userId,
+    eventId: params.eventId,
+    tickets: params.tickets,
+    attendeeName: params.attendeeName ?? user.name,
+    attendeePhone: params.attendeePhone ?? '+91 0000000000',
+    attendeeEmail: params.attendeeEmail ?? user.email,
+    ipAddress: params.ipAddress,
   });
 
   return {
-    id: created.booking.id,
-    bookingReference: created.booking.bookingReference,
-    eventId: created.booking.eventId,
-    ticketCount: created.booking.ticketCount,
-    unitPricePaise: created.booking.unitPricePaise,
-    totalPricePaise: created.booking.totalPricePaise,
-    status: created.booking.status,
-    bookedAt: created.booking.bookedAt.toISOString(),
-    event: {
-      id: created.event.id,
-      eventCode: created.event.event_code,
-      name: created.event.name,
-      venue: created.event.venue,
-      eventDate: created.event.event_date.toISOString(),
-    },
-    tickets: ticketsWithQr,
+    ...checkout.booking,
+    paymentOrder: checkout.paymentOrder,
   };
 }
 
 export async function getUserBookings(userId: string) {
+  await releaseExpiredPaymentHolds();
+
   const bookings = await prisma.booking.findMany({
     where: { userId },
     orderBy: { bookedAt: 'desc' },
@@ -205,6 +59,19 @@ export async function getUserBookings(userId: string) {
           eventDate: true,
           status: true,
           imageUrl: true,
+        },
+      },
+      payments: {
+        orderBy: { createdAt: 'desc' },
+        take: 1,
+        select: {
+          id: true,
+          provider: true,
+          providerOrderId: true,
+          providerPaymentId: true,
+          amountPaise: true,
+          status: true,
+          paidAt: true,
         },
       },
       tickets: {
@@ -223,31 +90,59 @@ export async function getUserBookings(userId: string) {
     id: b.id,
     bookingReference: b.bookingReference,
     eventId: b.eventId,
+    attendeeName: b.attendeeName,
+    attendeePhone: b.attendeePhone,
+    attendeeEmail: b.attendeeEmail,
     ticketCount: b.ticketCount,
     unitPricePaise: b.unitPricePaise,
     totalPricePaise: b.totalPricePaise,
     status: b.status,
+    holdExpiresAt: b.holdExpiresAt?.toISOString() ?? null,
     bookedAt: b.bookedAt.toISOString(),
     cancelledAt: b.cancelledAt?.toISOString() ?? null,
-    canCancel: b.status === 'CONFIRMED' && b.event.eventDate.getTime() > Date.now(),
+    canCancel:
+      (b.status === 'CONFIRMED' || b.status === 'PENDING_PAYMENT') &&
+      b.event.eventDate.getTime() > Date.now(),
+    latestPayment: b.payments[0]
+      ? {
+          ...b.payments[0],
+          paidAt: b.payments[0].paidAt?.toISOString() ?? null,
+        }
+      : null,
     event: {
       ...b.event,
       eventDate: b.event.eventDate.toISOString(),
     },
-    tickets: b.tickets.map((t) => ({
-      ...t,
-      qrToken:
-        t.status === 'VALID' ? buildSignedQrToken(t.id, b.eventId, b.id) : undefined,
-      checkedInAt: t.checkedInAt?.toISOString() ?? null,
-    })),
+    tickets: b.tickets.map((t) => {
+      const qrToken =
+        b.status === 'CONFIRMED' && t.status === 'VALID'
+          ? buildSignedQrToken(t.id, b.eventId, b.id)
+          : undefined;
+      return {
+        ...t,
+        qrToken,
+        verificationUrl: qrToken ? buildMobileVerificationUrl(qrToken) : undefined,
+        checkedInAt: t.checkedInAt?.toISOString() ?? null,
+      };
+    }),
   }));
 }
 
 export async function getUserBookingById(userId: string, bookingId: string) {
+  await releaseExpiredPaymentHolds();
+
   const booking = await prisma.booking.findUnique({
     where: { id: bookingId },
     include: {
-      event: true,
+      event: {
+        include: {
+          organizer: { select: { id: true, name: true, slug: true } },
+        },
+      },
+      payments: {
+        orderBy: { createdAt: 'desc' },
+        take: 1,
+      },
       tickets: { orderBy: { createdAt: 'asc' } },
     },
   });
@@ -262,30 +157,56 @@ export async function getUserBookingById(userId: string, bookingId: string) {
   const ticketsWithQr = await Promise.all(
     booking.tickets.map(async (t) => {
       const qrToken =
-        t.status !== 'CANCELLED'
+        booking.status === 'CONFIRMED' && t.status !== 'CANCELLED'
           ? buildSignedQrToken(t.id, booking.eventId, booking.id)
           : undefined;
+      const verificationUrl = qrToken ? buildMobileVerificationUrl(qrToken) : undefined;
       return {
         id: t.id,
         ticketCode: t.ticketCode,
         status: t.status,
         checkedInAt: t.checkedInAt?.toISOString() ?? null,
-        ...(qrToken ? { qrToken, qrDataUrl: await generateQrDataUrl(qrToken) } : {}),
+        ...(qrToken && verificationUrl
+          ? {
+              qrToken,
+              verificationUrl,
+              qrDataUrl: await generateQrDataUrl(verificationUrl),
+            }
+          : {}),
       };
     }),
   );
+
+  const latestPayment = booking.payments[0];
 
   return {
     id: booking.id,
     bookingReference: booking.bookingReference,
     eventId: booking.eventId,
+    attendeeName: booking.attendeeName,
+    attendeePhone: booking.attendeePhone,
+    attendeeEmail: booking.attendeeEmail,
     ticketCount: booking.ticketCount,
     unitPricePaise: booking.unitPricePaise,
     totalPricePaise: booking.totalPricePaise,
     status: booking.status,
+    holdExpiresAt: booking.holdExpiresAt?.toISOString() ?? null,
     bookedAt: booking.bookedAt.toISOString(),
     cancelledAt: booking.cancelledAt?.toISOString() ?? null,
-    canCancel: booking.status === 'CONFIRMED' && booking.event.eventDate.getTime() > Date.now(),
+    canCancel:
+      (booking.status === 'CONFIRMED' || booking.status === 'PENDING_PAYMENT') &&
+      booking.event.eventDate.getTime() > Date.now(),
+    latestPayment: latestPayment
+      ? {
+          id: latestPayment.id,
+          provider: latestPayment.provider,
+          providerOrderId: latestPayment.providerOrderId,
+          providerPaymentId: latestPayment.providerPaymentId,
+          amountPaise: latestPayment.amountPaise,
+          status: latestPayment.status,
+          paidAt: latestPayment.paidAt?.toISOString() ?? null,
+        }
+      : null,
     event: {
       id: booking.event.id,
       eventCode: booking.event.eventCode,
@@ -295,6 +216,7 @@ export async function getUserBookingById(userId: string, bookingId: string) {
       eventDate: booking.event.eventDate.toISOString(),
       status: booking.event.status,
       imageUrl: booking.event.imageUrl,
+      organizer: booking.event.organizer,
     },
     tickets: ticketsWithQr,
   };
@@ -333,6 +255,14 @@ export async function cancelBooking(params: {
       throw new AppError(409, 'ALREADY_CANCELLED', 'Booking has already been cancelled');
     }
 
+    if (booking.status !== 'CONFIRMED' && booking.status !== 'PENDING_PAYMENT') {
+      throw new AppError(
+        409,
+        'BOOKING_NOT_CANCELLABLE',
+        `Cannot cancel a booking in ${booking.status} state`,
+      );
+    }
+
     const eventRows = await tx.$queryRaw<
       Array<{ id: string; name: string; event_date: Date }>
     >`SELECT id, name, event_date FROM events WHERE id = ${booking.event_id}::uuid FOR UPDATE`;
@@ -354,6 +284,7 @@ export async function cancelBooking(params: {
       where: { id: bookingId },
       data: {
         status: 'CANCELLED',
+        holdExpiresAt: null,
         cancelledAt: new Date(),
       },
     });
@@ -363,10 +294,18 @@ export async function cancelBooking(params: {
       data: { status: 'CANCELLED' },
     });
 
-    await tx.event.update({
-      where: { id: booking.event_id },
-      data: { seatsAvailable: { increment: booking.ticket_count } },
-    });
+    if (booking.status === 'PENDING_PAYMENT') {
+      await tx.payment.updateMany({
+        where: { bookingId, status: 'PENDING' },
+        data: { status: 'CANCELLED', failureReason: 'Cancelled by user' },
+      });
+    }
+
+    await tx.$executeRaw`
+      UPDATE events
+      SET seats_available = LEAST(total_capacity, seats_available + ${booking.ticket_count}), updated_at = NOW()
+      WHERE id = ${booking.event_id}::uuid
+    `;
 
     const user = await tx.user.findUniqueOrThrow({ where: { id: userId } });
     return { updatedBooking, event, user };

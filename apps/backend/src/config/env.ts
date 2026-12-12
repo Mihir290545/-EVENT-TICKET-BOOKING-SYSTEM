@@ -26,6 +26,14 @@ const envSchema = z.object({
   SMTP_PORT: z.coerce.number().int().positive().optional(),
   SMTP_USER: z.string().optional(),
   SMTP_PASS: z.string().optional(),
+  RAZORPAY_KEY_ID: z.string().optional(),
+  RAZORPAY_KEY_SECRET: z.string().optional(),
+  RAZORPAY_WEBHOOK_SECRET: z.string().optional(),
+  PAYMENT_HOLD_MINUTES: z.coerce.number().int().min(1).max(60).default(10),
+  MAX_TICKETS_PER_BOOKING: z
+    .string()
+    .optional()
+    .transform((v) => (v && v.trim() !== '' ? Number(v) : null)),
 });
 
 export type EnvConfig = z.infer<typeof envSchema> & {

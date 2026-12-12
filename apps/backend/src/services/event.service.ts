@@ -1,8 +1,19 @@
 import type { EventCategory, Prisma } from '@prisma/client';
+import type { Role } from '@vyora/shared';
 import { prisma } from '../config/prisma.js';
 import { getRedisClient } from '../config/redis.js';
 import { AppError } from '../errors/AppError.js';
 import { recordAuditLog } from './audit.service.js';
+import { releaseExpiredPaymentHolds } from './payment.service.js';
+
+export interface OrganizerSummaryDto {
+  id: string;
+  name: string;
+  slug: string;
+  description: string;
+  contactEmail: string;
+  website: string | null;
+}
 
 export interface EventDto {
   id: string;
@@ -18,26 +29,37 @@ export interface EventDto {
   seatsAvailable: number;
   imageUrl: string | null;
   status: string;
+  organizerId: string | null;
+  organizer: OrganizerSummaryDto | null;
   createdAt: string;
   updatedAt: string;
 }
 
-function toEventDto(event: {
-  id: string;
-  eventCode: string;
-  name: string;
-  description: string;
-  venue: string;
-  category: EventCategory;
-  eventDate: Date;
-  ticketPricePaise: number;
-  totalCapacity: number;
-  seatsAvailable: number;
-  imageUrl: string | null;
-  status: string;
-  createdAt: Date;
-  updatedAt: Date;
-}): EventDto {
+type EventWithOrganizer = Prisma.EventGetPayload<{
+  include: {
+    organizer: {
+      select: {
+        id: true;
+        name: true;
+        slug: true;
+        description: true;
+        contactEmail: true;
+        website: true;
+      };
+    };
+  };
+}>;
+
+const ORGANIZER_SELECT = {
+  id: true,
+  name: true,
+  slug: true,
+  description: true,
+  contactEmail: true,
+  website: true,
+} as const;
+
+function toEventDto(event: EventWithOrganizer): EventDto {
   return {
     id: event.id,
     eventCode: event.eventCode,
@@ -52,12 +74,23 @@ function toEventDto(event: {
     seatsAvailable: event.seatsAvailable,
     imageUrl: event.imageUrl,
     status: event.status,
+    organizerId: event.organizerId,
+    organizer: event.organizer
+      ? {
+          id: event.organizer.id,
+          name: event.organizer.name,
+          slug: event.organizer.slug,
+          description: event.organizer.description,
+          contactEmail: event.organizer.contactEmail,
+          website: event.organizer.website,
+        }
+      : null,
     createdAt: event.createdAt.toISOString(),
     updatedAt: event.updatedAt.toISOString(),
   };
 }
 
-async function invalidateEventCache(): Promise<void> {
+export async function invalidateEventCache(): Promise<void> {
   const redis = getRedisClient();
   if (!redis) {
     return;
@@ -68,7 +101,7 @@ async function invalidateEventCache(): Promise<void> {
       await redis.del(...keys);
     }
   } catch {
-    // Non-fatal cache invalidation miss
+    // Non-fatal
   }
 }
 
@@ -83,13 +116,28 @@ export async function createEvent(
     ticketPrice: number;
     totalCapacity: number;
     imageUrl?: string;
+    organizerId?: string | null;
   },
-  actorUserId: string,
+  actor: { id: string; role: Role },
   ipAddress?: string,
 ): Promise<EventDto> {
   const parsedDate = new Date(input.eventDate);
   if (Number.isNaN(parsedDate.getTime()) || parsedDate.getTime() <= Date.now()) {
     throw new AppError(400, 'INVALID_EVENT_DATE', 'Event date must be in the future');
+  }
+
+  let resolvedOrganizerId: string | null = input.organizerId ?? null;
+  if (actor.role === 'ORGANIZER') {
+    const ownOrg = await prisma.organizer.findUnique({ where: { userId: actor.id } });
+    if (!ownOrg) {
+      throw new AppError(403, 'ORGANIZER_PROFILE_REQUIRED', 'No organizer profile is linked to this account');
+    }
+    resolvedOrganizerId = ownOrg.id;
+  } else if (resolvedOrganizerId) {
+    const orgExists = await prisma.organizer.findUnique({ where: { id: resolvedOrganizerId } });
+    if (!orgExists) {
+      throw new AppError(404, 'ORGANIZER_NOT_FOUND', 'Specified organizer does not exist');
+    }
   }
 
   const normalizedCode = input.eventCode.trim().toUpperCase();
@@ -112,16 +160,23 @@ export async function createEvent(
       totalCapacity: input.totalCapacity,
       seatsAvailable: input.totalCapacity,
       imageUrl: input.imageUrl ? input.imageUrl.trim() : null,
+      organizerId: resolvedOrganizerId,
       status: 'ACTIVE',
     },
+    include: { organizer: { select: ORGANIZER_SELECT } },
   });
 
   await recordAuditLog({
-    actorUserId,
+    actorUserId: actor.id,
     action: 'EVENT_CREATED',
     entityType: 'EVENT',
     entityId: event.id,
-    metadata: { eventCode: event.eventCode, ticketPricePaise, totalCapacity: event.totalCapacity },
+    metadata: {
+      eventCode: event.eventCode,
+      ticketPricePaise,
+      totalCapacity: event.totalCapacity,
+      organizerId: resolvedOrganizerId,
+    },
     ipAddress,
   });
 
@@ -134,31 +189,26 @@ export async function listUpcomingEvents(params: {
   limit?: number;
   sortBy?: 'date_asc' | 'date_desc' | 'price_asc' | 'price_desc';
   includePast?: boolean;
+  actor?: { id: string; role: Role };
+  onlyOwned?: boolean;
 }) {
+  await releaseExpiredPaymentHolds();
+
   const page = Math.max(1, params.page ?? 1);
   const limit = Math.min(50, Math.max(1, params.limit ?? 12));
   const skip = (page - 1) * limit;
 
-  const cacheKey = `vyora:events:list:${page}:${limit}:${params.sortBy ?? 'date_asc'}:${Boolean(params.includePast)}`;
-  const redis = getRedisClient();
-  if (redis && !params.includePast) {
-    try {
-      const cached = await redis.get(cacheKey);
-      if (cached) {
-        return JSON.parse(cached) as {
-          events: EventDto[];
-          pagination: { page: number; limit: number; total: number; totalPages: number };
-        };
-      }
-    } catch {
-      // Fall back to PostgreSQL
-    }
+  let organizerFilter: string | undefined;
+  if (params.onlyOwned && params.actor?.role === 'ORGANIZER') {
+    const org = await prisma.organizer.findUnique({ where: { userId: params.actor.id } });
+    organizerFilter = org?.id ?? '00000000-0000-0000-0000-000000000000';
   }
 
   const where: Prisma.EventWhereInput = {
     status: 'ACTIVE',
     deletedAt: null,
     ...(params.includePast ? {} : { eventDate: { gt: new Date() } }),
+    ...(organizerFilter ? { organizerId: organizerFilter } : {}),
   };
 
   let orderBy: Prisma.EventOrderByWithRelationInput = { eventDate: 'asc' };
@@ -167,11 +217,17 @@ export async function listUpcomingEvents(params: {
   if (params.sortBy === 'price_desc') orderBy = { ticketPricePaise: 'desc' };
 
   const [rows, total] = await prisma.$transaction([
-    prisma.event.findMany({ where, orderBy, skip, take: limit }),
+    prisma.event.findMany({
+      where,
+      orderBy,
+      skip,
+      take: limit,
+      include: { organizer: { select: ORGANIZER_SELECT } },
+    }),
     prisma.event.count({ where }),
   ]);
 
-  const result = {
+  return {
     events: rows.map(toEventDto),
     pagination: {
       page,
@@ -180,16 +236,6 @@ export async function listUpcomingEvents(params: {
       totalPages: Math.max(1, Math.ceil(total / limit)),
     },
   };
-
-  if (redis && !params.includePast) {
-    try {
-      await redis.set(cacheKey, JSON.stringify(result), 'EX', 30);
-    } catch {
-      // Non-fatal
-    }
-  }
-
-  return result;
 }
 
 export async function searchEvents(params: {
@@ -197,6 +243,7 @@ export async function searchEvents(params: {
   name?: string;
   venue?: string;
   category?: EventCategory;
+  organizerId?: string;
   startDate?: string;
   endDate?: string;
   minPrice?: number;
@@ -206,6 +253,8 @@ export async function searchEvents(params: {
   sortBy?: 'date_asc' | 'date_desc' | 'price_asc' | 'price_desc';
   includePast?: boolean;
 }) {
+  await releaseExpiredPaymentHolds();
+
   const page = Math.max(1, params.page ?? 1);
   const limit = Math.min(50, Math.max(1, params.limit ?? 12));
   const skip = (page - 1) * limit;
@@ -227,6 +276,7 @@ export async function searchEvents(params: {
         { venue: { contains: term, mode: 'insensitive' } },
         { description: { contains: term, mode: 'insensitive' } },
         { eventCode: { contains: term, mode: 'insensitive' } },
+        { organizer: { name: { contains: term, mode: 'insensitive' } } },
       ],
     });
   }
@@ -241,6 +291,10 @@ export async function searchEvents(params: {
 
   if (params.category) {
     andConditions.push({ category: params.category });
+  }
+
+  if (params.organizerId) {
+    andConditions.push({ organizerId: params.organizerId });
   }
 
   if (params.startDate) {
@@ -273,7 +327,13 @@ export async function searchEvents(params: {
   const where: Prisma.EventWhereInput = { AND: andConditions };
 
   const [rows, total] = await prisma.$transaction([
-    prisma.event.findMany({ where, orderBy, skip, take: limit }),
+    prisma.event.findMany({
+      where,
+      orderBy,
+      skip,
+      take: limit,
+      include: { organizer: { select: ORGANIZER_SELECT } },
+    }),
     prisma.event.count({ where }),
   ]);
 
@@ -289,13 +349,34 @@ export async function searchEvents(params: {
 }
 
 export async function getEventById(eventId: string): Promise<EventDto> {
+  await releaseExpiredPaymentHolds(prisma, eventId);
+
   const event = await prisma.event.findFirst({
     where: { id: eventId, status: 'ACTIVE', deletedAt: null },
+    include: { organizer: { select: ORGANIZER_SELECT } },
   });
   if (!event) {
     throw new AppError(404, 'EVENT_NOT_FOUND', 'Event not found');
   }
   return toEventDto(event);
+}
+
+async function assertCanManageEvent(eventId: string, actor: { id: string; role: Role }) {
+  const existing = await prisma.event.findFirst({
+    where: { id: eventId, status: 'ACTIVE', deletedAt: null },
+    include: { organizer: true },
+  });
+  if (!existing) {
+    throw new AppError(404, 'EVENT_NOT_FOUND', 'Event not found');
+  }
+  if (actor.role === 'ORGANIZER') {
+    if (!existing.organizer || existing.organizer.userId !== actor.id) {
+      throw new AppError(403, 'FORBIDDEN', 'Organizers can only manage their own assigned events');
+    }
+  } else if (actor.role !== 'ADMIN') {
+    throw new AppError(403, 'FORBIDDEN', 'Insufficient permissions');
+  }
+  return existing;
 }
 
 export async function updateEvent(
@@ -310,16 +391,12 @@ export async function updateEvent(
     ticketPrice?: number;
     totalCapacity?: number;
     imageUrl?: string;
+    organizerId?: string | null;
   },
-  actorUserId: string,
+  actor: { id: string; role: Role },
   ipAddress?: string,
 ): Promise<EventDto> {
-  const existing = await prisma.event.findFirst({
-    where: { id: eventId, status: 'ACTIVE', deletedAt: null },
-  });
-  if (!existing) {
-    throw new AppError(404, 'EVENT_NOT_FOUND', 'Event not found');
-  }
+  const existing = await assertCanManageEvent(eventId, actor);
 
   if (input.eventCode) {
     const normalizedCode = input.eventCode.trim().toUpperCase();
@@ -348,7 +425,7 @@ export async function updateEvent(
       throw new AppError(
         400,
         'INVALID_CAPACITY',
-        `Total capacity cannot be less than already booked seats (${bookedSeats})`,
+        `Total capacity cannot be less than already reserved seats (${bookedSeats})`,
       );
     }
     nextTotalCapacity = input.totalCapacity;
@@ -373,12 +450,16 @@ export async function updateEvent(
       ...(input.imageUrl !== undefined
         ? { imageUrl: input.imageUrl ? input.imageUrl.trim() : null }
         : {}),
+      ...(actor.role === 'ADMIN' && input.organizerId !== undefined
+        ? { organizerId: input.organizerId }
+        : {}),
     },
+    include: { organizer: { select: ORGANIZER_SELECT } },
   });
 
   if (nextPricePaise !== existing.ticketPricePaise) {
     await recordAuditLog({
-      actorUserId,
+      actorUserId: actor.id,
       action: 'EVENT_PRICE_CHANGED',
       entityType: 'EVENT',
       entityId: eventId,
@@ -390,7 +471,7 @@ export async function updateEvent(
     });
   } else {
     await recordAuditLog({
-      actorUserId,
+      actorUserId: actor.id,
       action: 'EVENT_UPDATED',
       entityType: 'EVENT',
       entityId: eventId,
@@ -405,15 +486,10 @@ export async function updateEvent(
 export async function addSeatsToEvent(
   eventId: string,
   seatsToAdd: number,
-  actorUserId: string,
+  actor: { id: string; role: Role },
   ipAddress?: string,
 ): Promise<EventDto> {
-  const existing = await prisma.event.findFirst({
-    where: { id: eventId, status: 'ACTIVE', deletedAt: null },
-  });
-  if (!existing) {
-    throw new AppError(404, 'EVENT_NOT_FOUND', 'Event not found');
-  }
+  await assertCanManageEvent(eventId, actor);
 
   const updated = await prisma.event.update({
     where: { id: eventId },
@@ -421,10 +497,11 @@ export async function addSeatsToEvent(
       totalCapacity: { increment: seatsToAdd },
       seatsAvailable: { increment: seatsToAdd },
     },
+    include: { organizer: { select: ORGANIZER_SELECT } },
   });
 
   await recordAuditLog({
-    actorUserId,
+    actorUserId: actor.id,
     action: 'SEATS_ADDED',
     entityType: 'EVENT',
     entityId: eventId,
@@ -436,20 +513,12 @@ export async function addSeatsToEvent(
   return toEventDto(updated);
 }
 
-/**
- * Soft-deletes/archives an event so historical bookings and ticket records remain consistent.
- */
 export async function deleteEvent(
   eventId: string,
-  actorUserId: string,
+  actor: { id: string; role: Role },
   ipAddress?: string,
 ): Promise<{ archived: true; id: string }> {
-  const existing = await prisma.event.findFirst({
-    where: { id: eventId, status: 'ACTIVE', deletedAt: null },
-  });
-  if (!existing) {
-    throw new AppError(404, 'EVENT_NOT_FOUND', 'Event not found');
-  }
+  const existing = await assertCanManageEvent(eventId, actor);
 
   await prisma.event.update({
     where: { id: eventId },
@@ -460,7 +529,7 @@ export async function deleteEvent(
   });
 
   await recordAuditLog({
-    actorUserId,
+    actorUserId: actor.id,
     action: 'EVENT_DELETED',
     entityType: 'EVENT',
     entityId: eventId,

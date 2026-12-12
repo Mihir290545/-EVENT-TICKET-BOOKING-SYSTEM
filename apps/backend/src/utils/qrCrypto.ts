@@ -22,7 +22,7 @@ function randomCodeSegment(length: number): string {
 
 /**
  * Deterministically signs a ticket's opaque QR token using QR_SIGNING_SECRET.
- * Contains zero PII — only version, opaque ticketId/nonce, and HMAC signature.
+ * Contains zero PII — only version, opaque ticketId, and HMAC signature.
  */
 export function buildSignedQrToken(ticketId: string, eventId: string, bookingId: string): string {
   const env = getEnv();
@@ -41,6 +41,28 @@ export function buildSignedQrToken(ticketId: string, eventId: string, bookingId:
   return `${body}.${signature}`;
 }
 
+export function buildMobileVerificationUrl(rawToken: string): string {
+  const env = getEnv();
+  const base = env.FRONTEND_URL.replace(/\/+$/, '');
+  return `${base}/verify-ticket?token=${encodeURIComponent(rawToken)}`;
+}
+
+export function extractQrTokenFromInput(input: string): string {
+  const trimmed = input.trim();
+  if (trimmed.startsWith('http://') || trimmed.startsWith('https://')) {
+    try {
+      const url = new URL(trimmed);
+      const tokenParam = url.searchParams.get('token');
+      if (tokenParam) {
+        return tokenParam;
+      }
+    } catch {
+      return trimmed;
+    }
+  }
+  return trimmed;
+}
+
 export function generateSignedQrPayload(eventId: string, bookingId: string): GeneratedQrTicket {
   const ticketId = crypto.randomUUID();
   const rawToken = buildSignedQrToken(ticketId, eventId, bookingId);
@@ -51,7 +73,8 @@ export function generateSignedQrPayload(eventId: string, bookingId: string): Gen
 }
 
 export function verifySignedQrPayload(rawToken: string): boolean {
-  const parts = rawToken.split('.');
+  const normalized = extractQrTokenFromInput(rawToken);
+  const parts = normalized.split('.');
   if (parts.length !== 4 || parts[0] !== 'v1') {
     return false;
   }

@@ -8,10 +8,13 @@ import { asyncHandler } from '../utils/asyncHandler.js';
 export function createTicketRouter(): Router {
   const router = Router();
 
-  router.use(authenticate);
+  // Read-only zero-PII ticket inspection for mobile camera / Google Lens scans
+  router.get('/lookup', asyncHandler(bookingController.lookupTicketQr));
+
   router.post(
     '/verify',
-    requireRole('ADMIN'),
+    authenticate,
+    requireRole('ADMIN', 'ORGANIZER'),
     validateBody(verifyQrSchema),
     asyncHandler(bookingController.verifyTicketQr),
   );
