@@ -1,0 +1,33 @@
+{
+  "name": "vyora-monorepo",
+  "version": "1.0.0",
+  "private": true,
+  "description": "VYORA — Editorial Luxury Event Discovery & Ticket Booking Platform (Incubyte TDD Kata)",
+  "workspaces": [
+    "packages/shared",
+    "apps/backend",
+    "apps/frontend"
+  ],
+  "scripts": {
+    "dev": "concurrently -n API,WEB -c green,cyan \"npm run dev --workspace=@vyora/backend\" \"npm run dev --workspace=@vyora/frontend\"",
+    "build": "npm run build --workspace=@vyora/shared && npm run build --workspace=@vyora/backend && npm run build --workspace=@vyora/frontend",
+    "test": "npm run test --workspace=@vyora/backend && npm run test --workspace=@vyora/frontend",
+    "test:backend": "npm run test --workspace=@vyora/backend",
+    "test:frontend": "npm run test --workspace=@vyora/frontend",
+    "test:e2e": "playwright test",
+    "lint": "eslint apps packages",
+    "format": "prettier --write \"apps/**/*.{ts,tsx,css,json}\" \"packages/**/*.{ts,json}\" \"e2e/**/*.ts\"",
+    "format:check": "prettier --check \"apps/**/*.{ts,tsx,css,json}\" \"packages/**/*.{ts,json}\" \"e2e/**/*.ts\"",
+    "audit:security": "npm audit --audit-level=high"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.24.0",
+    "@playwright/test": "^1.51.1",
+    "concurrently": "^9.1.2",
+    "eslint": "^9.24.0",
+    "globals": "^16.0.0",
+    "prettier": "^3.5.3",
+    "typescript": "^5.8.3",
+    "typescript-eslint": "^8.29.1"
+  }
+}

@@ -1,0 +1,27 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html {
+    scroll-behavior: smooth;
+    font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+    background-color: #F4F0E7;
+    color: #193B32;
+  }
+
+  h1, h2, h3, .font-editorial {
+    font-family: 'Cormorant Garamond', Georgia, serif;
+    letter-spacing: -0.015em;
+  }
+
+  :focus-visible {
+    outline: 2px solid #E76D52;
+    outline-offset: 2px;
+  }
+}
+
+.editorial-grid-rule {
+  background-image: linear-gradient(to right, rgba(25, 59, 50, 0.08) 1px, transparent 1px);
+  background-size: 25% 100%;
+}
