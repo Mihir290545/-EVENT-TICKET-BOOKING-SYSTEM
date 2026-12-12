@@ -6,11 +6,12 @@ import {
   EVENT_CATEGORIES,
   createEventSchema,
   formatRupeesFromPaise,
+  organizerSchema,
 } from '@vyora/shared';
 import type { z } from 'zod';
-import { Plus, PlusCircle, Edit3, Trash2, QrCode } from 'lucide-react';
+import { Plus, PlusCircle, Edit3, Trash2, QrCode, Building2 } from 'lucide-react';
 import { apiRequest, ApiClientError } from '../services/api';
-import type { ApiEvent } from '../types/api';
+import type { ApiEvent, ApiOrganizerDetail } from '../types/api';
 import { useToast } from '../context/ToastContext';
 import { Badge } from '../components/ui/Badge';
 import { Button, buttonClasses } from '../components/ui/Button';
@@ -18,24 +19,45 @@ import { Modal } from '../components/ui/Modal';
 import { ErrorBanner, LoadingState } from '../components/ui/States';
 
 type EventFormValues = z.infer<typeof createEventSchema>;
+type OrganizerFormValues = z.infer<typeof organizerSchema>;
 
 interface AdminMetrics {
   totalEvents: number;
   activeEvents: number;
+  totalOrganizers: number;
   totalBookings: number;
   confirmedBookings: number;
+  successfulPayments: number;
   checkedInTickets: number;
 }
 
 interface AdminBookingRow {
   id: string;
   bookingReference: string;
+  attendeeName: string;
+  attendeePhone: string;
   ticketCount: number;
   totalPricePaise: number;
   status: string;
   bookedAt: string;
   user: { name: string; email: string };
   event: { eventCode: string; name: string };
+}
+
+interface AdminPaymentRow {
+  id: string;
+  provider: string;
+  providerOrderId: string;
+  providerPaymentId: string | null;
+  amountPaise: number;
+  status: string;
+  createdAt: string;
+  user: { email: string };
+  booking: {
+    bookingReference: string;
+    attendeeName: string;
+    event: { eventCode: string; name: string };
+  };
 }
 
 interface AuditLogRow {
@@ -60,7 +82,7 @@ interface NotificationRow {
   createdAt: string;
 }
 
-type AdminTab = 'events' | 'bookings' | 'audit' | 'notifications';
+type AdminTab = 'events' | 'organizers' | 'bookings' | 'payments' | 'audit' | 'notifications';
 
 function toLocalDatetimeInputValue(iso: string): string {
   const d = new Date(iso);
@@ -73,7 +95,9 @@ export function AdminStudioPage() {
   const [tab, setTab] = useState<AdminTab>('events');
   const [metrics, setMetrics] = useState<AdminMetrics | null>(null);
   const [events, setEvents] = useState<ApiEvent[]>([]);
+  const [organizers, setOrganizers] = useState<ApiOrganizerDetail[]>([]);
   const [bookings, setBookings] = useState<AdminBookingRow[]>([]);
+  const [payments, setPayments] = useState<AdminPaymentRow[]>([]);
   const [auditLogs, setAuditLogs] = useState<AuditLogRow[]>([]);
   const [notifications, setNotifications] = useState<NotificationRow[]>([]);
   const [loading, setLoading] = useState(true);
@@ -81,6 +105,7 @@ export function AdminStudioPage() {
 
   const [eventModalOpen, setEventModalOpen] = useState(false);
   const [editingEvent, setEditingEvent] = useState<ApiEvent | null>(null);
+  const [orgModalOpen, setOrgModalOpen] = useState(false);
   const [seatsTarget, setSeatsTarget] = useState<ApiEvent | null>(null);
   const [seatsToAdd, setSeatsToAdd] = useState(25);
   const [deleteTarget, setDeleteTarget] = useState<ApiEvent | null>(null);
@@ -95,20 +120,29 @@ export function AdminStudioPage() {
     resolver: zodResolver(createEventSchema),
   });
 
+  const orgForm = useForm<OrganizerFormValues>({
+    resolver: zodResolver(organizerSchema),
+  });
+
   const loadAll = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
-      const [overviewRes, eventsRes, bookingsRes, auditRes, notifRes] = await Promise.all([
-        apiRequest<{ metrics: AdminMetrics }>('/admin/overview'),
-        apiRequest<{ events: ApiEvent[] }>('/events?limit=50&includePast=true'),
-        apiRequest<{ bookings: AdminBookingRow[] }>('/admin/bookings'),
-        apiRequest<{ logs: AuditLogRow[] }>('/admin/audit-logs'),
-        apiRequest<{ notifications: NotificationRow[] }>('/admin/notifications'),
-      ]);
+      const [overviewRes, eventsRes, orgRes, bookingsRes, paymentsRes, auditRes, notifRes] =
+        await Promise.all([
+          apiRequest<{ metrics: AdminMetrics }>('/admin/overview'),
+          apiRequest<{ events: ApiEvent[] }>('/events?limit=50&includePast=true'),
+          apiRequest<{ organizers: ApiOrganizerDetail[] }>('/organizers'),
+          apiRequest<{ bookings: AdminBookingRow[] }>('/admin/bookings'),
+          apiRequest<{ payments: AdminPaymentRow[] }>('/admin/payments'),
+          apiRequest<{ logs: AuditLogRow[] }>('/admin/audit-logs'),
+          apiRequest<{ notifications: NotificationRow[] }>('/admin/notifications'),
+        ]);
       setMetrics(overviewRes.metrics);
       setEvents(eventsRes.events);
+      setOrganizers(orgRes.organizers);
       setBookings(bookingsRes.bookings);
+      setPayments(paymentsRes.payments);
       setAuditLogs(auditRes.logs);
       setNotifications(notifRes.notifications);
     } catch (err) {
@@ -135,6 +169,7 @@ export function AdminStudioPage() {
       ticketPrice: 1000,
       totalCapacity: 100,
       imageUrl: '',
+      organizerId: null,
     });
     setEventModalOpen(true);
   };
@@ -151,6 +186,7 @@ export function AdminStudioPage() {
       ticketPrice: evt.ticketPrice,
       totalCapacity: evt.totalCapacity,
       imageUrl: evt.imageUrl ?? '',
+      organizerId: evt.organizerId ?? null,
     });
     setEventModalOpen(true);
   };
@@ -158,6 +194,7 @@ export function AdminStudioPage() {
   const onSaveEvent = async (rawValues: EventFormValues) => {
     const payload = {
       ...rawValues,
+      organizerId: rawValues.organizerId || null,
       eventDate: new Date(rawValues.eventDate).toISOString(),
     };
     try {
@@ -181,6 +218,25 @@ export function AdminStudioPage() {
         'error',
         'Save failed',
         err instanceof ApiClientError ? err.message : 'Unable to save event.',
+      );
+    }
+  };
+
+  const onCreateOrganizer = async (vals: OrganizerFormValues) => {
+    try {
+      await apiRequest('/organizers', {
+        method: 'POST',
+        body: JSON.stringify(vals),
+      });
+      notify('success', 'Organizer created', `${vals.name} is now registered.`);
+      setOrgModalOpen(false);
+      orgForm.reset();
+      await loadAll();
+    } catch (err) {
+      notify(
+        'error',
+        'Organizer creation failed',
+        err instanceof ApiClientError ? err.message : 'Unable to create organizer.',
       );
     }
   };
@@ -248,6 +304,9 @@ export function AdminStudioPage() {
           >
             <QrCode className="h-4 w-4" /> QR Gate Scanner
           </Link>
+          <Button variant="outline" size="md" onClick={() => setOrgModalOpen(true)}>
+            <Building2 className="h-4 w-4" /> New Organizer
+          </Button>
           <Button variant="primary" size="md" onClick={openCreateModal}>
             <Plus className="h-4 w-4" /> Create Event
           </Button>
@@ -255,13 +314,14 @@ export function AdminStudioPage() {
       </div>
 
       {metrics ? (
-        <div className="mt-7 grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
+        <div className="mt-7 grid gap-4 sm:grid-cols-2 lg:grid-cols-6">
           {[
-            { label: 'Active Upcoming', value: metrics.activeEvents },
-            { label: 'Total Events', value: metrics.totalEvents },
-            { label: 'Total Bookings', value: metrics.totalBookings },
-            { label: 'Confirmed Bookings', value: metrics.confirmedBookings },
-            { label: 'Checked-In Passes', value: metrics.checkedInTickets },
+            { label: 'Active Events', value: metrics.activeEvents },
+            { label: 'Organizers', value: metrics.totalOrganizers },
+            { label: 'Bookings', value: metrics.totalBookings },
+            { label: 'Confirmed', value: metrics.confirmedBookings },
+            { label: 'Paid Orders', value: metrics.successfulPayments },
+            { label: 'Checked-In', value: metrics.checkedInTickets },
           ].map((stat) => (
             <div key={stat.label} className="rounded-2xl border border-forest/15 bg-ivory-50 p-5">
               <p className="text-[11px] font-semibold uppercase tracking-wider text-forest-muted">
@@ -277,7 +337,9 @@ export function AdminStudioPage() {
         {(
           [
             ['events', 'Events'],
+            ['organizers', 'Organizers'],
             ['bookings', 'Bookings'],
+            ['payments', 'Payments'],
             ['audit', 'Audit Logs'],
             ['notifications', 'Notifications'],
           ] as Array<[AdminTab, string]>
@@ -316,11 +378,15 @@ export function AdminStudioPage() {
                 <div className="flex flex-wrap items-center gap-2">
                   <Badge tone="forest">{evt.category}</Badge>
                   <span className="font-mono text-xs text-forest-muted">{evt.eventCode}</span>
+                  {evt.organizer ? <Badge tone="sage">{evt.organizer.name}</Badge> : null}
                 </div>
                 <h2 className="mt-2 font-display text-2xl font-semibold text-forest">{evt.name}</h2>
                 <p className="mt-1 text-xs text-forest-muted">
                   {evt.venue} · {new Date(evt.eventDate).toLocaleString('en-IN')} ·{' '}
-                  {formatRupeesFromPaise(evt.ticketPricePaise)} ·{' '}
+                  {evt.ticketPricePaise === 0
+                    ? 'Free'
+                    : formatRupeesFromPaise(evt.ticketPricePaise)}{' '}
+                  ·{' '}
                   <strong>
                     {evt.seatsAvailable}/{evt.totalCapacity}
                   </strong>{' '}
@@ -348,13 +414,28 @@ export function AdminStudioPage() {
             </div>
           ))}
         </div>
+      ) : tab === 'organizers' ? (
+        <div className="mt-6 grid gap-4 md:grid-cols-2">
+          {organizers.map((org) => (
+            <div key={org.id} className="rounded-2xl border border-forest/15 bg-ivory-50 p-5">
+              <div className="flex items-center justify-between">
+                <h2 className="font-display text-2xl font-semibold text-forest">{org.name}</h2>
+                <Badge tone="sage">{org.activeEventCount ?? 0} active events</Badge>
+              </div>
+              <p className="mt-2 text-xs leading-relaxed text-forest-muted">{org.description}</p>
+              <p className="mt-3 text-xs text-forest">
+                {org.contactEmail} {org.contactPhone ? `· ${org.contactPhone}` : ''}
+              </p>
+            </div>
+          ))}
+        </div>
       ) : tab === 'bookings' ? (
         <div className="mt-6 overflow-x-auto rounded-2xl border border-forest/15 bg-ivory-50">
           <table className="min-w-full divide-y divide-forest/10 text-left text-xs">
             <thead className="bg-sage-light/70 font-semibold uppercase tracking-wider text-forest">
               <tr>
                 <th className="px-4 py-3">Reference</th>
-                <th className="px-4 py-3">Customer</th>
+                <th className="px-4 py-3">Attendee &amp; Account</th>
                 <th className="px-4 py-3">Event</th>
                 <th className="px-4 py-3">Tickets</th>
                 <th className="px-4 py-3">Total</th>
@@ -366,16 +447,53 @@ export function AdminStudioPage() {
                 <tr key={b.id}>
                   <td className="px-4 py-3 font-mono">{b.bookingReference}</td>
                   <td className="px-4 py-3">
-                    {b.user.name} <span className="text-forest-muted">({b.user.email})</span>
+                    <div className="font-medium text-forest">{b.attendeeName || b.user.name}</div>
+                    <div className="text-forest-muted">
+                      {b.attendeePhone ? `${b.attendeePhone} · ` : ''}
+                      {b.user.email}
+                    </div>
                   </td>
                   <td className="px-4 py-3">{b.event.name}</td>
                   <td className="px-4 py-3">{b.ticketCount}</td>
                   <td className="px-4 py-3 font-semibold">
-                    {formatRupeesFromPaise(b.totalPricePaise)}
+                    {b.totalPricePaise === 0 ? 'Free' : formatRupeesFromPaise(b.totalPricePaise)}
                   </td>
                   <td className="px-4 py-3">
                     <Badge tone={b.status === 'CONFIRMED' ? 'forest' : 'neutral'}>
                       {b.status}
+                    </Badge>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      ) : tab === 'payments' ? (
+        <div className="mt-6 overflow-x-auto rounded-2xl border border-forest/15 bg-ivory-50">
+          <table className="min-w-full divide-y divide-forest/10 text-left text-xs">
+            <thead className="bg-sage-light/70 font-semibold uppercase tracking-wider text-forest">
+              <tr>
+                <th className="px-4 py-3">Order ID</th>
+                <th className="px-4 py-3">Booking</th>
+                <th className="px-4 py-3">Provider</th>
+                <th className="px-4 py-3">Amount</th>
+                <th className="px-4 py-3">Status</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-forest/10">
+              {payments.map((p) => (
+                <tr key={p.id}>
+                  <td className="px-4 py-3 font-mono">{p.providerOrderId}</td>
+                  <td className="px-4 py-3">
+                    {p.booking.bookingReference} · {p.booking.event.name}
+                  </td>
+                  <td className="px-4 py-3">{p.provider}</td>
+                  <td className="px-4 py-3 font-semibold">
+                    {p.amountPaise === 0 ? 'Free' : formatRupeesFromPaise(p.amountPaise)}
+                  </td>
+                  <td className="px-4 py-3">
+                    <Badge tone={p.status === 'SUCCESSFUL' ? 'forest' : 'neutral'}>
+                      {p.status}
                     </Badge>
                   </td>
                 </tr>
@@ -510,6 +628,26 @@ export function AdminStudioPage() {
           </div>
 
           <div>
+            <label htmlFor="evt-org" className="block text-xs font-semibold uppercase text-forest">
+              Organizer (Optional)
+            </label>
+            <select
+              id="evt-org"
+              {...register('organizerId', {
+                setValueAs: (v: string) => (v ? v : null),
+              })}
+              className="mt-1 w-full rounded-xl border border-forest/20 bg-ivory-50 px-3 py-2 text-sm"
+            >
+              <option value="">No assigned organizer</option>
+              {organizers.map((o) => (
+                <option key={o.id} value={o.id}>
+                  {o.name}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div>
             <label htmlFor="evt-name" className="block text-xs font-semibold uppercase text-forest">
               Event Name
             </label>
@@ -633,6 +771,70 @@ export function AdminStudioPage() {
         </form>
       </Modal>
 
+      {/* Create Organizer Modal */}
+      <Modal
+        open={orgModalOpen}
+        onClose={() => !orgForm.formState.isSubmitting && setOrgModalOpen(false)}
+        title="Register Event Organizer"
+      >
+        <form onSubmit={orgForm.handleSubmit(onCreateOrganizer)} className="space-y-3.5">
+          <div>
+            <label htmlFor="org-name" className="block text-xs font-semibold uppercase text-forest">
+              Organizer Name
+            </label>
+            <input
+              id="org-name"
+              {...orgForm.register('name')}
+              className="mt-1 w-full rounded-xl border border-forest/20 bg-ivory-50 px-3 py-2 text-sm"
+            />
+          </div>
+          <div>
+            <label htmlFor="org-desc" className="block text-xs font-semibold uppercase text-forest">
+              Description
+            </label>
+            <textarea
+              id="org-desc"
+              rows={3}
+              {...orgForm.register('description')}
+              className="mt-1 w-full rounded-xl border border-forest/20 bg-ivory-50 px-3 py-2 text-sm"
+            />
+          </div>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div>
+              <label htmlFor="org-email" className="block text-xs font-semibold uppercase text-forest">
+                Contact Email
+              </label>
+              <input
+                id="org-email"
+                type="email"
+                {...orgForm.register('contactEmail')}
+                className="mt-1 w-full rounded-xl border border-forest/20 bg-ivory-50 px-3 py-2 text-sm"
+              />
+            </div>
+            <div>
+              <label htmlFor="org-user" className="block text-xs font-semibold uppercase text-forest">
+                Link User Email (Optional)
+              </label>
+              <input
+                id="org-user"
+                type="email"
+                {...orgForm.register('userEmail')}
+                placeholder="Grants ORGANIZER role"
+                className="mt-1 w-full rounded-xl border border-forest/20 bg-ivory-50 px-3 py-2 text-sm"
+              />
+            </div>
+          </div>
+          <div className="flex justify-end gap-3 pt-2">
+            <Button type="button" variant="outline" onClick={() => setOrgModalOpen(false)}>
+              Cancel
+            </Button>
+            <Button type="submit" variant="primary" loading={orgForm.formState.isSubmitting}>
+              Create Organizer
+            </Button>
+          </div>
+        </form>
+      </Modal>
+
       {/* Add Seats Modal */}
       <Modal
         open={Boolean(seatsTarget)}
@@ -673,7 +875,7 @@ export function AdminStudioPage() {
       >
         <p className="text-sm text-forest-muted">
           Archiving removes this event from upcoming discovery while preserving historical bookings
-          and audit records in PostgreSQL.
+          and audit records.
         </p>
         <div className="mt-6 flex justify-end gap-3">
           <Button variant="outline" disabled={actionBusy} onClick={() => setDeleteTarget(null)}>

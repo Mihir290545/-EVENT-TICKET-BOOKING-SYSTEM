@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { formatRupeesFromPaise } from '@vyora/shared';
-import { Calendar, MapPin, QrCode, XCircle } from 'lucide-react';
+import { Calendar, MapPin, QrCode, User, XCircle } from 'lucide-react';
 import { apiRequest, ApiClientError } from '../services/api';
 import type { ApiBooking } from '../types/api';
 import { useToast } from '../context/ToastContext';
@@ -25,7 +25,11 @@ export function MyBookingsPage() {
       const res = await apiRequest<{ bookings: ApiBooking[] }>('/bookings/me');
       setBookings(res.bookings);
     } catch (err) {
-      setError(err instanceof ApiClientError ? err.message : 'Unable to load your bookings.');
+      setError(
+        err instanceof ApiClientError
+          ? err.message
+          : 'Unable to load your bookings right now.',
+      );
     } finally {
       setLoading(false);
     }
@@ -99,7 +103,15 @@ export function MyBookingsPage() {
               <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-start">
                 <div>
                   <div className="flex flex-wrap items-center gap-2.5">
-                    <Badge tone={booking.status === 'CONFIRMED' ? 'forest' : 'neutral'}>
+                    <Badge
+                      tone={
+                        booking.status === 'CONFIRMED'
+                          ? 'forest'
+                          : booking.status === 'PENDING_PAYMENT'
+                            ? 'terracotta'
+                            : 'neutral'
+                      }
+                    >
                       {booking.status}
                     </Badge>
                     <span className="font-mono text-xs text-forest-muted">
@@ -123,16 +135,26 @@ export function MyBookingsPage() {
                       <MapPin className="h-3.5 w-3.5 text-terracotta-dark" />
                       {booking.event.venue}
                     </span>
+                    {booking.attendeeName ? (
+                      <span className="flex items-center gap-1.5">
+                        <User className="h-3.5 w-3.5 text-terracotta-dark" />
+                        {booking.attendeeName}
+                      </span>
+                    ) : null}
                   </div>
                 </div>
 
                 <div className="sm:text-right">
                   <p className="text-xs text-forest-muted">
                     {booking.ticketCount} ticket{booking.ticketCount > 1 ? 's' : ''} ·{' '}
-                    {formatRupeesFromPaise(booking.unitPricePaise)} each
+                    {booking.unitPricePaise === 0
+                      ? 'Free'
+                      : `${formatRupeesFromPaise(booking.unitPricePaise)} each`}
                   </p>
                   <p className="mt-1 font-display text-3xl font-semibold text-forest">
-                    {formatRupeesFromPaise(booking.totalPricePaise)}
+                    {booking.totalPricePaise === 0
+                      ? 'Complimentary'
+                      : formatRupeesFromPaise(booking.totalPricePaise)}
                   </p>
                 </div>
               </div>

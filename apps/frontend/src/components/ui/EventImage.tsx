@@ -22,30 +22,31 @@ export function EventImage({
   category: EventCategory;
   className?: string;
 }) {
+  const [loaded, setLoaded] = useState(false);
   const [failed, setFailed] = useState(false);
 
-  if (!src || failed) {
-    return (
-      <div
-        aria-label={alt}
-        className={`relative flex items-end overflow-hidden bg-gradient-to-br p-5 text-ivory ${CATEGORY_GRADIENTS[category]} ${className}`}
-      >
-        <div className="absolute -right-8 -top-8 h-36 w-36 rounded-full border border-ivory/15" />
-        <div className="absolute -bottom-12 -left-10 h-44 w-44 rounded-full border border-ivory/10" />
-        <span className="font-display text-lg italic tracking-wide text-ivory/80">
-          VYORA · {category}
-        </span>
-      </div>
-    );
-  }
-
   return (
-    <img
-      src={src}
-      alt={alt}
-      loading="eager"
-      onError={() => setFailed(true)}
-      className={`bg-sage-light object-cover ${className}`}
-    />
+    <div
+      className={`relative flex items-end overflow-hidden bg-gradient-to-br text-ivory ${CATEGORY_GRADIENTS[category]} ${className}`}
+    >
+      <div className="pointer-events-none absolute -right-8 -top-8 h-36 w-36 rounded-full border border-ivory/15" />
+      <div className="pointer-events-none absolute -bottom-12 -left-10 h-44 w-44 rounded-full border border-ivory/10" />
+      <span className="pointer-events-none p-5 font-display text-lg italic tracking-wide text-ivory/85">
+        VYORA · {category}
+      </span>
+
+      {src && !failed ? (
+        <img
+          src={src}
+          alt={alt}
+          loading="eager"
+          onLoad={() => setLoaded(true)}
+          onError={() => setFailed(true)}
+          className={`absolute inset-0 h-full w-full object-cover transition-opacity duration-300 ${
+            loaded ? 'opacity-100' : 'opacity-0'
+          }`}
+        />
+      ) : null}
+    </div>
   );
 }

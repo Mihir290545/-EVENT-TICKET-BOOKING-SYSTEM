@@ -1,7 +1,17 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useLocation, useParams } from 'react-router-dom';
 import { formatRupeesFromPaise } from '@vyora/shared';
-import { ArrowLeft, Calendar, CheckCircle2, MapPin, Shield } from 'lucide-react';
+import {
+  ArrowLeft,
+  Calendar,
+  CheckCircle2,
+  CreditCard,
+  Mail,
+  MapPin,
+  Phone,
+  Shield,
+  User,
+} from 'lucide-react';
 import { apiRequest, ApiClientError } from '../services/api';
 import type { ApiBooking } from '../types/api';
 import { useToast } from '../context/ToastContext';
@@ -28,7 +38,11 @@ export function BookingDetailPage() {
       const res = await apiRequest<{ booking: ApiBooking }>(`/bookings/${id}`);
       setBooking(res.booking);
     } catch (err) {
-      setError(err instanceof ApiClientError ? err.message : 'Unable to load booking details.');
+      setError(
+        err instanceof ApiClientError
+          ? err.message
+          : 'Unable to load booking details right now.',
+      );
     } finally {
       setLoading(false);
     }
@@ -85,8 +99,7 @@ export function BookingDetailPage() {
           <div>
             <p className="font-semibold">Reservation Confirmed</p>
             <p className="mt-0.5 text-xs text-forest-muted">
-              Your encrypted QR passes below are ready for venue entry. An email confirmation job
-              has also been queued.
+              Your encrypted QR passes below are ready for mobile scanning at venue entry.
             </p>
           </div>
         </div>
@@ -124,68 +137,140 @@ export function BookingDetailPage() {
           <div className="sm:text-right">
             <p className="text-xs uppercase tracking-wider text-forest-muted">Total Paid</p>
             <p className="mt-1 font-display text-3xl font-semibold text-forest">
-              {formatRupeesFromPaise(booking.totalPricePaise)}
+              {booking.totalPricePaise === 0
+                ? 'Complimentary'
+                : formatRupeesFromPaise(booking.totalPricePaise)}
             </p>
             <p className="text-xs text-forest-muted">
-              {booking.ticketCount} × {formatRupeesFromPaise(booking.unitPricePaise)}
+              {booking.ticketCount} ×{' '}
+              {booking.unitPricePaise === 0
+                ? 'Free'
+                : formatRupeesFromPaise(booking.unitPricePaise)}
             </p>
           </div>
         </div>
 
+        {/* Attendee & Payment Summary */}
+        <div className="mt-6 grid gap-4 sm:grid-cols-2">
+          <div className="rounded-2xl border border-forest/10 bg-ivory p-4 text-xs">
+            <p className="font-semibold uppercase tracking-wider text-forest-muted">
+              Attendee Details
+            </p>
+            <div className="mt-2.5 space-y-1.5 text-forest">
+              <p className="flex items-center gap-2 font-medium">
+                <User className="h-3.5 w-3.5 text-terracotta-dark" />
+                {booking.attendeeName || 'Registered Member'}
+              </p>
+              {booking.attendeePhone ? (
+                <p className="flex items-center gap-2 text-forest-muted">
+                  <Phone className="h-3.5 w-3.5 text-terracotta-dark" />
+                  {booking.attendeePhone}
+                </p>
+              ) : null}
+              {booking.attendeeEmail ? (
+                <p className="flex items-center gap-2 text-forest-muted">
+                  <Mail className="h-3.5 w-3.5 text-terracotta-dark" />
+                  {booking.attendeeEmail}
+                </p>
+              ) : null}
+            </div>
+          </div>
+
+          <div className="rounded-2xl border border-forest/10 bg-ivory p-4 text-xs">
+            <p className="font-semibold uppercase tracking-wider text-forest-muted">
+              Payment Summary
+            </p>
+            {booking.latestPayment ? (
+              <div className="mt-2.5 space-y-1.5 text-forest">
+                <p className="flex items-center gap-2 font-medium">
+                  <CreditCard className="h-3.5 w-3.5 text-terracotta-dark" />
+                  {booking.latestPayment.status} ({booking.latestPayment.provider})
+                </p>
+                <p className="font-mono text-[11px] text-forest-muted">
+                  Order: {booking.latestPayment.providerOrderId}
+                </p>
+                {booking.latestPayment.providerPaymentId ? (
+                  <p className="font-mono text-[11px] text-forest-muted">
+                    Payment ID: {booking.latestPayment.providerPaymentId}
+                  </p>
+                ) : null}
+              </div>
+            ) : (
+              <p className="mt-2.5 text-forest-muted">No payment record associated.</p>
+            )}
+          </div>
+        </div>
+
+        {/* QR Tickets */}
         <div className="mt-6">
-          <div className="flex items-center justify-between">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="font-display text-2xl font-semibold text-forest">
               Digital QR Tickets
             </h2>
             <span className="flex items-center gap-1.5 text-xs text-forest-muted">
-              <Shield className="h-3.5 w-3.5 text-forest" /> Opaque signed pass · Zero PII
+              <Shield className="h-3.5 w-3.5 text-forest" /> Mobile Lens verification link · Zero
+              PII
             </span>
           </div>
 
-          <div className="mt-4 grid gap-4 sm:grid-cols-2">
-            {booking.tickets.map((ticket, idx) => (
-              <div
-                key={ticket.id}
-                className="flex flex-col items-center rounded-2xl border border-forest/15 bg-ivory p-5 text-center"
-              >
-                <div className="flex w-full items-center justify-between text-xs">
-                  <span className="font-semibold text-forest">Pass #{idx + 1}</span>
-                  <Badge
-                    tone={
-                      ticket.status === 'VALID'
-                        ? 'sage'
-                        : ticket.status === 'USED'
-                          ? 'terracotta'
-                          : 'neutral'
-                    }
-                  >
-                    {ticket.status}
-                  </Badge>
-                </div>
-
-                {ticket.qrDataUrl ? (
-                  <img
-                    src={ticket.qrDataUrl}
-                    alt={`QR Pass ${ticket.ticketCode}`}
-                    className="mt-4 h-44 w-44 rounded-xl border border-forest/10"
-                  />
-                ) : (
-                  <div className="mt-4 flex h-44 w-44 items-center justify-center rounded-xl border border-dashed border-forest/20 bg-ivory-200/60 px-4 text-xs text-forest-muted">
-                    Pass inactive ({ticket.status})
+          {booking.tickets.length === 0 ? (
+            <div className="mt-4 rounded-2xl border border-dashed border-forest/20 bg-ivory p-6 text-center text-sm text-forest-muted">
+              Digital entry passes are issued only after payment verification is completed.
+            </div>
+          ) : (
+            <div className="mt-4 grid gap-4 sm:grid-cols-2">
+              {booking.tickets.map((ticket, idx) => (
+                <div
+                  key={ticket.id}
+                  className="flex flex-col items-center rounded-2xl border border-forest/15 bg-ivory p-5 text-center"
+                >
+                  <div className="flex w-full items-center justify-between text-xs">
+                    <span className="font-semibold text-forest">Pass #{idx + 1}</span>
+                    <Badge
+                      tone={
+                        ticket.status === 'VALID'
+                          ? 'sage'
+                          : ticket.status === 'USED'
+                            ? 'terracotta'
+                            : 'neutral'
+                      }
+                    >
+                      {ticket.status}
+                    </Badge>
                   </div>
-                )}
 
-                <p className="mt-3 font-mono text-sm font-semibold tracking-wider text-forest">
-                  {ticket.ticketCode}
-                </p>
-                {ticket.checkedInAt ? (
-                  <p className="mt-1 text-[11px] text-forest-muted">
-                    Checked in {new Date(ticket.checkedInAt).toLocaleString('en-IN')}
+                  {ticket.qrDataUrl ? (
+                    <img
+                      src={ticket.qrDataUrl}
+                      alt={`QR Pass ${ticket.ticketCode}`}
+                      className="mt-4 h-44 w-44 rounded-xl border border-forest/10"
+                    />
+                  ) : (
+                    <div className="mt-4 flex h-44 w-44 items-center justify-center rounded-xl border border-dashed border-forest/20 bg-ivory-200/60 px-4 text-xs text-forest-muted">
+                      Pass inactive ({ticket.status})
+                    </div>
+                  )}
+
+                  <p className="mt-3 font-mono text-sm font-semibold tracking-wider text-forest">
+                    {ticket.ticketCode}
                   </p>
-                ) : null}
-              </div>
-            ))}
-          </div>
+                  {ticket.verificationUrl ? (
+                    <Link
+                      to={`/verify-ticket?token=${encodeURIComponent(ticket.qrToken ?? '')}`}
+                      className="mt-1 text-[11px] font-medium text-terracotta-dark underline"
+                    >
+                      Open Mobile Verification Pass
+                    </Link>
+                  ) : null}
+                  {ticket.checkedInAt ? (
+                    <p className="mt-1 text-[11px] text-forest-muted">
+                      Checked in {new Date(ticket.checkedInAt).toLocaleString('en-IN')}
+                    </p>
+                  ) : null}
+                </div>
+              ))}
+            </div>
+          )}
         </div>
 
         {booking.canCancel ? (

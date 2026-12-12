@@ -1,0 +1,52 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 760" role="img" aria-label="VYORA Security Architecture and Data Protection Poster">
+  <rect width="1200" height="760" fill="#F4F0E7" rx="28" />
+  <rect x="28" y="28" width="1144" height="704" fill="none" stroke="#193B32" stroke-opacity="0.18" stroke-width="2" rx="22" />
+  <rect x="64" y="64" width="1072" height="132" fill="#193B32" rx="20" />
+  <text x="96" y="114" fill="#F5C4B8" font-family="Georgia, serif" font-size="14" letter-spacing="4">VYORA SECURITY ARCHITECTURE</text>
+  <text x="96" y="158" fill="#F4F0E7" font-family="Georgia, serif" font-size="38" font-weight="bold">Defense-in-Depth for Ticketing &amp; Payments</text>
+
+  <g transform="translate(64,232)">
+    <rect width="336" height="228" fill="#FAF8F3" stroke="#193B32" stroke-opacity="0.15" rx="18" />
+    <text x="26" y="42" fill="#C9543B" font-family="sans-serif" font-size="12" font-weight="bold" letter-spacing="2">01 · CREDENTIALS &amp; SESSIONS</text>
+    <text x="26" y="78" fill="#193B32" font-family="Georgia, serif" font-size="23" font-weight="bold">
+      <tspan x="26" dy="0">Argon2id + HttpOnly</tspan>
+      <tspan x="26" dy="28">Cookies</tspan>
+    </text>
+    <text x="26" y="142" fill="#48665D" font-family="sans-serif" font-size="14">Passwords hashed with Argon2id (64 MiB).</text>
+    <text x="26" y="166" fill="#48665D" font-family="sans-serif" font-size="14">Zero tokens stored in browser localStorage.</text>
+    <text x="26" y="190" fill="#48665D" font-family="sans-serif" font-size="14">CSRF double-submit + 3-strike / 5m cooldown.</text>
+  </g>
+
+  <g transform="translate(432,232)">
+    <rect width="336" height="228" fill="#FAF8F3" stroke="#193B32" stroke-opacity="0.15" rx="18" />
+    <text x="26" y="42" fill="#C9543B" font-family="sans-serif" font-size="12" font-weight="bold" letter-spacing="2">02 · PAYMENT &amp; INVENTORY</text>
+    <text x="26" y="78" fill="#193B32" font-family="Georgia, serif" font-size="23" font-weight="bold">
+      <tspan x="26" dy="0">Verified Checkout</tspan>
+      <tspan x="26" dy="28">&amp; Holds</tspan>
+    </text>
+    <text x="26" y="142" fill="#48665D" font-family="sans-serif" font-size="14">Totals calculated strictly server-side.</text>
+    <text x="26" y="166" fill="#48665D" font-family="sans-serif" font-size="14">HMAC-SHA256 signature &amp; webhook checks.</text>
+    <text x="26" y="190" fill="#48665D" font-family="sans-serif" font-size="14">Expiring holds prevent overselling safely.</text>
+  </g>
+
+  <g transform="translate(800,232)">
+    <rect width="336" height="228" fill="#FAF8F3" stroke="#193B32" stroke-opacity="0.15" rx="18" />
+    <text x="26" y="42" fill="#C9543B" font-family="sans-serif" font-size="12" font-weight="bold" letter-spacing="2">03 · DIGITAL QR PASSES</text>
+    <text x="26" y="78" fill="#193B32" font-family="Georgia, serif" font-size="23" font-weight="bold">
+      <tspan x="26" dy="0">Opaque Single-Use</tspan>
+      <tspan x="26" dy="28">Entry</tspan>
+    </text>
+    <text x="26" y="142" fill="#48665D" font-family="sans-serif" font-size="14">Zero personal details embedded in QR codes.</text>
+    <text x="26" y="166" fill="#48665D" font-family="sans-serif" font-size="14">Only SHA-256 verification hashes persisted.</text>
+    <text x="26" y="190" fill="#48665D" font-family="sans-serif" font-size="14">Authorized staff check-in blocks replay.</text>
+  </g>
+
+  <g transform="translate(64,492)">
+    <rect width="1072" height="196" fill="#E9EFE7" stroke="#193B32" stroke-opacity="0.18" rx="18" />
+    <text x="30" y="42" fill="#193B32" font-family="Georgia, serif" font-size="24" font-weight="bold">04 · Access Control, Headers &amp; Data Privacy</text>
+    <text x="30" y="82" fill="#193B32" font-family="sans-serif" font-size="15">• Role-based enforcement (USER / ORGANIZER / ADMIN) verified server-side on every endpoint.</text>
+    <text x="30" y="110" fill="#193B32" font-family="sans-serif" font-size="15">• Booking ownership checks prevent unauthorized viewing, verification, or cancellation.</text>
+    <text x="30" y="138" fill="#193B32" font-family="sans-serif" font-size="15">• Strict CSP, X-Frame-Options: DENY, origin allowlists, Zod boundary validation &amp; secret redaction.</text>
+    <text x="30" y="170" fill="#48665D" font-family="sans-serif" font-size="13">Note: Engineering controls target OWASP ASVS Level 2 practices; no web system can be guaranteed unhackable.</text>
+  </g>
+</svg>

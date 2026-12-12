@@ -1,9 +1,9 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { updateProfileSchema } from '@vyora/shared';
+import { formatRupeesFromPaise, updateProfileSchema } from '@vyora/shared';
 import type { z } from 'zod';
-import { ShieldCheck, KeyRound } from 'lucide-react';
+import { ShieldCheck, KeyRound, CreditCard } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { apiRequest, ApiClientError } from '../services/api';
@@ -13,11 +13,26 @@ import { ErrorBanner } from '../components/ui/States';
 
 type ProfileValues = z.infer<typeof updateProfileSchema>;
 
+interface PaymentHistoryItem {
+  id: string;
+  provider: string;
+  providerOrderId: string;
+  providerPaymentId: string | null;
+  amountPaise: number;
+  status: string;
+  createdAt: string;
+  booking: {
+    bookingReference: string;
+    event: { eventCode: string; name: string };
+  };
+}
+
 export function AccountPage() {
   const { user, refreshUser } = useAuth();
   const { notify } = useToast();
   const [error, setError] = useState<string | null>(null);
   const [resetRequested, setResetRequested] = useState(false);
+  const [payments, setPayments] = useState<PaymentHistoryItem[]>([]);
 
   const {
     register,
@@ -27,6 +42,12 @@ export function AccountPage() {
     resolver: zodResolver(updateProfileSchema),
     defaultValues: { name: user?.name ?? '' },
   });
+
+  useEffect(() => {
+    apiRequest<{ payments: PaymentHistoryItem[] }>('/payments/me')
+      .then((res) => setPayments(res.payments))
+      .catch(() => {});
+  }, []);
 
   const onSubmit = async (values: ProfileValues) => {
     setError(null);
@@ -49,7 +70,7 @@ export function AccountPage() {
       body: JSON.stringify({ email: user.email }),
     });
     setResetRequested(true);
-    notify('info', 'Reset link issued', 'Check notification logs or email inbox.');
+    notify('info', 'Reset link issued', 'Check your inbox or notification logs.');
   };
 
   if (!user) return null;
@@ -80,7 +101,10 @@ export function AccountPage() {
 
           <form onSubmit={handleSubmit(onSubmit)} className="mt-5 space-y-4">
             <div>
-              <label htmlFor="acc-email" className="block text-xs font-semibold uppercase tracking-wider text-forest-muted">
+              <label
+                htmlFor="acc-email"
+                className="block text-xs font-semibold uppercase tracking-wider text-forest-muted"
+              >
                 Email Address
               </label>
               <input
@@ -93,7 +117,10 @@ export function AccountPage() {
             </div>
 
             <div>
-              <label htmlFor="acc-name" className="block text-xs font-semibold uppercase tracking-wider text-forest">
+              <label
+                htmlFor="acc-name"
+                className="block text-xs font-semibold uppercase tracking-wider text-forest"
+              >
                 Full Name
               </label>
               <input
@@ -115,6 +142,49 @@ export function AccountPage() {
 
         <section className="rounded-2xl border border-forest/15 bg-ivory-50 p-6 shadow-card">
           <div className="flex items-center gap-2.5">
+            <CreditCard className="h-5 w-5 text-forest" />
+            <h2 className="font-display text-2xl font-semibold text-forest">Payment History</h2>
+          </div>
+          {payments.length === 0 ? (
+            <p className="mt-3 text-xs text-forest-muted">No payment transactions recorded yet.</p>
+          ) : (
+            <div className="mt-4 overflow-x-auto">
+              <table className="min-w-full divide-y divide-forest/10 text-left text-xs">
+                <thead className="text-forest-muted uppercase">
+                  <tr>
+                    <th className="py-2 pr-4">Booking</th>
+                    <th className="py-2 pr-4">Event</th>
+                    <th className="py-2 pr-4">Amount</th>
+                    <th className="py-2 pr-4">Status</th>
+                    <th className="py-2">Order ID</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-forest/10">
+                  {payments.map((p) => (
+                    <tr key={p.id}>
+                      <td className="py-2.5 pr-4 font-mono">{p.booking.bookingReference}</td>
+                      <td className="py-2.5 pr-4">{p.booking.event.name}</td>
+                      <td className="py-2.5 pr-4 font-semibold">
+                        {p.amountPaise === 0 ? 'Free' : formatRupeesFromPaise(p.amountPaise)}
+                      </td>
+                      <td className="py-2.5 pr-4">
+                        <Badge tone={p.status === 'SUCCESSFUL' ? 'forest' : 'neutral'}>
+                          {p.status}
+                        </Badge>
+                      </td>
+                      <td className="py-2.5 font-mono text-[11px] text-forest-muted">
+                        {p.providerOrderId}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </section>
+
+        <section className="rounded-2xl border border-forest/15 bg-ivory-50 p-6 shadow-card">
+          <div className="flex items-center gap-2.5">
             <ShieldCheck className="h-5 w-5 text-forest" />
             <h2 className="font-display text-2xl font-semibold text-forest">Security Posture</h2>
           </div>
@@ -123,10 +193,10 @@ export function AccountPage() {
             <div className="rounded-xl border border-forest/10 bg-ivory p-4">
               <p className="text-xs uppercase tracking-wider text-forest-muted">Session Protection</p>
               <p className="mt-1 text-sm font-semibold text-forest">
-                HttpOnly Cookie + CSRF Token
+                HttpOnly Session + CSRF Guard
               </p>
               <p className="mt-1 text-xs text-forest-muted">
-                No sensitive credentials or JWTs are stored in browser localStorage.
+                No sensitive tokens are stored in browser localStorage.
               </p>
             </div>
             <div className="rounded-xl border border-forest/10 bg-ivory p-4">

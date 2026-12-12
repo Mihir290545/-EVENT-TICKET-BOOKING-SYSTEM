@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { EVENT_CATEGORIES, formatRupeesFromPaise, type EventCategory } from '@vyora/shared';
-import { Calendar, MapPin, Search, SlidersHorizontal, ArrowRight } from 'lucide-react';
+import { Calendar, MapPin, Search, SlidersHorizontal, ArrowRight, Building2 } from 'lucide-react';
 import { apiRequest, ApiClientError } from '../services/api';
 import type { ApiEvent, PaginationMeta } from '../types/api';
 import { Badge } from '../components/ui/Badge';
@@ -55,12 +55,18 @@ export function EventsPage() {
         if (endDate) params.set('endDate', new Date(`${endDate}T23:59:59`).toISOString());
       }
 
-      const endpoint = hasSearch ? `/events/search?${params.toString()}` : `/events?${params.toString()}`;
+      const endpoint = hasSearch
+        ? `/events/search?${params.toString()}`
+        : `/events?${params.toString()}`;
       const res = await apiRequest<{ events: ApiEvent[]; pagination: PaginationMeta }>(endpoint);
       setEvents(res.events);
       setPagination(res.pagination);
     } catch (err) {
-      setError(err instanceof ApiClientError ? err.message : 'Unable to load events.');
+      setError(
+        err instanceof ApiClientError
+          ? err.message
+          : 'Unable to load upcoming events right now. Please try again.',
+      );
     } finally {
       setLoading(false);
     }
@@ -93,14 +99,17 @@ export function EventsPage() {
             Upcoming Events
           </h1>
         </div>
-        <p className="max-w-md text-sm text-forest-muted">
-          Explore live concerts, conferences, theatre, workshops, and festivals. Real-time seat
-          availability is backed directly by PostgreSQL.
+        <p className="max-w-md text-sm leading-relaxed text-forest-muted">
+          Discover intimate concerts, design conferences, theatre, workshops, and festivals with
+          live seat availability and instant digital passes.
         </p>
       </div>
 
       {/* Search & Filter Toolbar */}
-      <section aria-label="Search and filter events" className="mt-8 rounded-2xl border border-forest/15 bg-ivory-50 p-4 shadow-card sm:p-6">
+      <section
+        aria-label="Search and filter events"
+        className="mt-8 rounded-2xl border border-forest/15 bg-ivory-50 p-4 shadow-card sm:p-6"
+      >
         <div className="flex flex-col gap-3 md:flex-row md:items-center">
           <div className="relative flex-1">
             <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-forest-muted" />
@@ -111,8 +120,8 @@ export function EventsPage() {
                 setQ(e.target.value);
                 setPage(1);
               }}
-              aria-label="Search events by name, venue, or code"
-              placeholder="Search by event name, venue, or code..."
+              aria-label="Search events by name, venue, organizer, or code"
+              placeholder="Search by event name, venue, organizer, or code..."
               className="w-full rounded-xl border border-forest/20 bg-ivory py-2.5 pl-10 pr-4 text-sm text-forest"
             />
           </div>
@@ -159,7 +168,10 @@ export function EventsPage() {
         {filtersOpen ? (
           <div className="mt-4 grid gap-3 border-t border-forest/10 pt-4 sm:grid-cols-2 lg:grid-cols-5">
             <div>
-              <label htmlFor="filter-venue" className="block text-[11px] font-semibold uppercase tracking-wider text-forest-muted">
+              <label
+                htmlFor="filter-venue"
+                className="block text-[11px] font-semibold uppercase tracking-wider text-forest-muted"
+              >
                 Venue
               </label>
               <input
@@ -175,7 +187,10 @@ export function EventsPage() {
               />
             </div>
             <div>
-              <label htmlFor="filter-min-price" className="block text-[11px] font-semibold uppercase tracking-wider text-forest-muted">
+              <label
+                htmlFor="filter-min-price"
+                className="block text-[11px] font-semibold uppercase tracking-wider text-forest-muted"
+              >
                 Min Price (₹)
               </label>
               <input
@@ -191,7 +206,10 @@ export function EventsPage() {
               />
             </div>
             <div>
-              <label htmlFor="filter-max-price" className="block text-[11px] font-semibold uppercase tracking-wider text-forest-muted">
+              <label
+                htmlFor="filter-max-price"
+                className="block text-[11px] font-semibold uppercase tracking-wider text-forest-muted"
+              >
                 Max Price (₹)
               </label>
               <input
@@ -207,7 +225,10 @@ export function EventsPage() {
               />
             </div>
             <div>
-              <label htmlFor="filter-start-date" className="block text-[11px] font-semibold uppercase tracking-wider text-forest-muted">
+              <label
+                htmlFor="filter-start-date"
+                className="block text-[11px] font-semibold uppercase tracking-wider text-forest-muted"
+              >
                 From Date
               </label>
               <input
@@ -223,7 +244,10 @@ export function EventsPage() {
             </div>
             <div className="flex flex-col justify-between gap-2">
               <div>
-                <label htmlFor="filter-end-date" className="block text-[11px] font-semibold uppercase tracking-wider text-forest-muted">
+                <label
+                  htmlFor="filter-end-date"
+                  className="block text-[11px] font-semibold uppercase tracking-wider text-forest-muted"
+                >
                   To Date
                 </label>
                 <input
@@ -275,9 +299,12 @@ export function EventsPage() {
               return (
                 <article
                   key={event.id}
-                  className="group flex flex-col overflow-hidden rounded-2xl border border-forest/15 bg-ivory-50 shadow-card transition hover:-translate-y-0.5 hover:shadow-editorial"
+                  className="group flex flex-col overflow-hidden rounded-2xl border border-forest/15 bg-ivory-50 shadow-card transition duration-300 hover:-translate-y-1 hover:shadow-editorial"
                 >
-                  <div className="relative h-52 w-full overflow-hidden">
+                  <Link
+                    to={`/events/${event.id}`}
+                    className="relative block h-52 w-full overflow-hidden focus-visible:outline-none"
+                  >
                     <EventImage
                       src={event.imageUrl}
                       alt={event.name}
@@ -286,24 +313,37 @@ export function EventsPage() {
                     />
                     <div className="absolute left-4 top-4 flex flex-wrap gap-2">
                       <Badge tone="forest">{event.category}</Badge>
+                      {event.ticketPricePaise === 0 ? <Badge tone="sage">Free</Badge> : null}
                       {isSoldOut ? <Badge tone="terracotta">Sold Out</Badge> : null}
                       {isPast ? <Badge tone="neutral">Started</Badge> : null}
                     </div>
-                  </div>
+                  </Link>
 
                   <div className="flex flex-1 flex-col p-6">
                     <div className="flex items-center justify-between gap-2 text-xs text-forest-muted">
                       <span className="font-mono">{event.eventCode}</span>
-                      <span>
+                      <span className="font-medium">
                         {isSoldOut ? '0 seats left' : `${event.seatsAvailable} seats left`}
                       </span>
                     </div>
 
-                    <h2 className="mt-2 font-display text-2xl font-semibold leading-snug text-forest">
-                      {event.name}
-                    </h2>
+                    <Link to={`/events/${event.id}`} className="mt-2 block">
+                      <h2 className="font-display text-2xl font-semibold leading-snug text-forest transition group-hover:text-terracotta-dark">
+                        {event.name}
+                      </h2>
+                    </Link>
 
-                    <p className="mt-2 line-clamp-2 text-xs leading-relaxed text-forest-muted">
+                    {event.organizer ? (
+                      <Link
+                        to={`/organizers/${event.organizer.id}`}
+                        className="mt-1.5 inline-flex items-center gap-1.5 text-xs font-medium text-forest-muted hover:text-terracotta-dark"
+                      >
+                        <Building2 className="h-3.5 w-3.5 text-terracotta-dark" />
+                        Hosted by {event.organizer.name}
+                      </Link>
+                    ) : null}
+
+                    <p className="mt-2.5 line-clamp-2 text-xs leading-relaxed text-forest-muted">
                       {event.description}
                     </p>
 
@@ -324,10 +364,12 @@ export function EventsPage() {
                     <div className="mt-6 flex items-center justify-between border-t border-forest/10 pt-4">
                       <div>
                         <p className="text-[11px] uppercase tracking-wider text-forest-muted">
-                          Per Seat
+                          {event.ticketPricePaise === 0 ? 'Admission' : 'Per Ticket'}
                         </p>
                         <p className="font-display text-2xl font-semibold text-forest">
-                          {formatRupeesFromPaise(event.ticketPricePaise)}
+                          {event.ticketPricePaise === 0
+                            ? 'Complimentary'
+                            : formatRupeesFromPaise(event.ticketPricePaise)}
                         </p>
                       </div>
                       <Link

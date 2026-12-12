@@ -13,6 +13,7 @@ import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { ApiClientError, apiRequest } from '../services/api';
 import { Button } from '../components/ui/Button';
+import { PasswordInput } from '../components/ui/PasswordInput';
 import { ErrorBanner } from '../components/ui/States';
 
 type LoginValues = z.infer<typeof loginSchema>;
@@ -40,7 +41,17 @@ export function LoginPage() {
     try {
       const user = await login(values.email, values.password);
       notify('success', 'Welcome back', `Signed in as ${user.name}`);
-      navigate(user.role === 'ADMIN' && from === '/events' ? '/admin' : from, { replace: true });
+      if (from === '/events') {
+        if (user.role === 'ADMIN') {
+          navigate('/admin', { replace: true });
+          return;
+        }
+        if (user.role === 'ORGANIZER') {
+          navigate('/organizer', { replace: true });
+          return;
+        }
+      }
+      navigate(from, { replace: true });
     } catch (err) {
       const message =
         err instanceof ApiClientError ? err.message : 'Unable to sign in. Please try again.';
@@ -56,7 +67,7 @@ export function LoginPage() {
         </p>
         <h1 className="mt-2 font-display text-4xl font-semibold text-forest">Sign in to VYORA</h1>
         <p className="mt-2 text-sm text-forest-muted">
-          Access upcoming curated events, manage bookings, and view your QR passes.
+          Access curated events, complete reservations, and view your mobile QR passes.
         </p>
 
         {serverError ? (
@@ -92,14 +103,14 @@ export function LoginPage() {
                 Forgot password?
               </Link>
             </div>
-            <input
-              id="login-password"
-              type="password"
-              autoComplete="current-password"
-              {...register('password')}
-              className="mt-1.5 w-full rounded-xl border border-forest/20 bg-ivory px-4 py-2.5 text-sm text-forest focus:border-forest focus:outline-none"
-              placeholder="Enter your password"
-            />
+            <div className="mt-1.5">
+              <PasswordInput
+                id="login-password"
+                autoComplete="current-password"
+                {...register('password')}
+                placeholder="Enter your password"
+              />
+            </div>
             {errors.password ? (
               <p className="mt-1 text-xs text-terracotta-dark">{errors.password.message}</p>
             ) : null}
@@ -152,7 +163,7 @@ export function RegisterPage() {
         </p>
         <h1 className="mt-2 font-display text-4xl font-semibold text-forest">Create Account</h1>
         <p className="mt-2 text-sm text-forest-muted">
-          Reserve seats in seconds with verified QR passes and instant booking history.
+          Reserve seats effortlessly with verified digital passes and clear order tracking.
         </p>
 
         {serverError ? (
@@ -200,14 +211,14 @@ export function RegisterPage() {
             <label htmlFor="reg-password" className="block text-xs font-semibold uppercase tracking-wider text-forest">
               Password
             </label>
-            <input
-              id="reg-password"
-              type="password"
-              autoComplete="new-password"
-              {...register('password')}
-              className="mt-1.5 w-full rounded-xl border border-forest/20 bg-ivory px-4 py-2.5 text-sm text-forest"
-              placeholder="Min 8 chars, upper, lower & number"
-            />
+            <div className="mt-1.5">
+              <PasswordInput
+                id="reg-password"
+                autoComplete="new-password"
+                {...register('password')}
+                placeholder="Min 8 chars, upper, lower & number"
+              />
+            </div>
             {errors.password ? (
               <p className="mt-1 text-xs text-terracotta-dark">{errors.password.message}</p>
             ) : null}
@@ -340,12 +351,9 @@ export function ResetPasswordPage() {
             <label htmlFor="reset-password" className="block text-xs font-semibold uppercase tracking-wider text-forest">
               New Password
             </label>
-            <input
-              id="reset-password"
-              type="password"
-              {...register('password')}
-              className="mt-1.5 w-full rounded-xl border border-forest/20 bg-ivory px-4 py-2.5 text-sm"
-            />
+            <div className="mt-1.5">
+              <PasswordInput id="reset-password" {...register('password')} />
+            </div>
             {errors.password ? (
               <p className="mt-1 text-xs text-terracotta-dark">{errors.password.message}</p>
             ) : null}
