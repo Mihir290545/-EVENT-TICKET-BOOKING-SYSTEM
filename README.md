@@ -12,12 +12,12 @@ Event ticketing platforms fail when inventory races allow overselling, client-ma
 
 ## Key Features
 
-- **Authentication & Security:** User registration (`USER` role enforced), Argon2id password hashing, dual JWT transport (HttpOnly/SameSite cookies + CSRF token for browser SPA; `Authorization: Bearer` for stateless API clients), refresh token rotation, password reset flow, and **3 consecutive failed logins → 5-minute cooldown** (Redis-synced with PostgreSQL fallback).
-- **Event Management & Discovery:** Admin-only event creation, editing, seat expansion (`add-seats`), and history-preserving archival (`DELETE /api/events/:id`). Protected upcoming event listing and multi-criteria search (name, venue, category, date range, price range, pagination, sorting).
-- **Transactional Booking Engine:** Server-side price lookup from PostgreSQL (`ticket_price_paise * tickets`), strict mass-assignment rejection, PostgreSQL `FOR UPDATE` row locking preventing concurrent overselling, past-event rejection, and owner-only exact-once cancellation with atomic seat restoration.
-- **Digital QR Passes & Gate Verification:** Zero-PII HMAC-SHA256 signed QR codes rendered in-browser (`qrcode`) and verified atomically server-side (`POST /api/tickets/verify`) with camera scanning (`html5-qrcode`) and manual ticket-code fallback.
+- **Authentication & Security:** User registration (`USER` role enforced), Argon2id password hashing, dual JWT transport (HttpOnly/SameSite cookies + CSRF token for browser SPA; `Authorization: Bearer` for stateless API clients), accessible password show/hide controls, refresh token rotation, password reset flow, and **3 consecutive failed logins → 5-minute cooldown** (Redis-synced with PostgreSQL fallback).
+- **Event Management, Organizers & Discovery:** Role-based Event Organizer profiles (`/organizers/:id`), dedicated Organizer Studio (`/organizer` scoped strictly to assigned events), Admin-only organizer creation/event CRUD/seat expansion (`add-seats`) and history-preserving archival (`DELETE /api/events/:id`). Protected upcoming event listing and multi-criteria search (name, venue, category, date range, price range, pagination, sorting).
+- **Transactional Checkout, Attendee Capture & Payment Integrity:** Multi-step flow (`Details → Ticket Quantity → Attendee Info → Summary → Payment → Confirmation`), no hardcoded 20-ticket cap (`MAX_TICKETS_PER_BOOKING` unset defaults to full available seats), server-side price lookup (`ticket_price_paise * tickets`), Razorpay Orders & Checkout integration with HMAC-SHA256 payment signature + idempotent webhook verification (plus signed `TEST_MODE` simulation when keys are omitted), instant pass-through for free events, expiring `PENDING_PAYMENT` seat holds with automatic reaper release, and owner-only exact-once cancellation.
+- **Digital QR Passes & Mobile Lens Verification:** Zero-PII opaque mobile HTTPS verification URLs (`/verify-ticket?token=<signedToken>`) encoded cleanly in `qrcode` PNGs, lookup endpoint (`GET /api/tickets/lookup`), and atomic server-side single-use check-in (`POST /api/tickets/verify`) with camera scanning (`html5-qrcode`) and manual ticket-code fallback.
 - **Async Email Notifications:** Independent background notification queue (`nodemailer`) supporting SMTP or safe local Ethereal/preview fallback, retry limits, idempotency keys, and PostgreSQL delivery status tracking (`notifications`).
-- **Admin Studio:** Metrics overview, event CRUD, seat additions, booking ledger, redacted audit logs, notification status overview, and QR Gate Scanner.
+- **Editorial Header, Swagger & Trust Architecture:** Profile avatar dropdown menu (Profile, My Bookings, Account Settings, Studio, Sign Out), dedicated Trust & Security Architecture page (`/security`) with interactive Swagger CTA, and live OpenAPI 3.0.3 documentation (`/api/docs`).
 
 ---
 
@@ -43,11 +43,12 @@ Per the assignment specification, `GET /api/events`, `GET /api/events/search`, a
 
 ---
 
-## API Documentation
+## API Documentation & Trust Center
 
-Interactive OpenAPI / Swagger documentation is served when the backend is running:
-- `GET http://localhost:4000/api/docs`
-- `GET http://localhost:4000/api/health` (liveness) and `GET http://localhost:4000/api/ready` (PostgreSQL + Redis readiness)
+Interactive OpenAPI 3.0.3 / Swagger documentation and architecture references are accessible directly from the UI navigation and backend server:
+- Swagger UI: `GET http://localhost:4000/api/docs` (linked from Footer & Trust Center)
+- Trust & Security Architecture Poster: `GET http://localhost:5173/security`
+- Liveness & Readiness: `GET http://localhost:4000/api/health` and `GET http://localhost:4000/api/ready`
 
 ---
 
@@ -117,9 +118,13 @@ npm run build
 | :---: | :---: |
 | ![Event Detail](docs/screenshots/03-event-detail.png) | ![QR Passes](docs/screenshots/04-booking-qr-passes.png) |
 
-| Admin Studio | Mobile Navigation (375px) |
+| Admin Studio | Checkout & Attendee Details |
 | :---: | :---: |
-| ![Admin Studio](docs/screenshots/07-admin-studio.png) | ![Mobile](docs/screenshots/09-mobile-375px.png) |
+| ![Admin Studio](docs/screenshots/07-admin-studio.png) | ![Checkout](docs/screenshots/11-checkout-attendee.png) |
+
+| Trust & Security Poster (Desktop) | Security Poster (375px) & Mobile QR Verify |
+| :---: | :---: |
+| ![Security Poster](docs/screenshots/10-security-poster.png) | ![Mobile Verify](docs/screenshots/12-mobile-qr-verify.png) |
 
 - Real Chrome QA Session Recording: [vyora-qa-session.webm](docs/test-reports/videos/vyora-qa-session.webm)
 - Full Test, Responsive & `k6` Report: [TEST_AND_QA_REPORT.md](docs/test-reports/TEST_AND_QA_REPORT.md)
@@ -140,20 +145,21 @@ npm run build
 
 ## Test Results Summary
 
-- **Backend (`vitest` + `supertest` + PostgreSQL 16):** 11 test files, **34/34 tests passed**
-- **Frontend (`vitest` + React Testing Library):** 1 test file, **3/3 tests passed**
-- **Playwright Browser E2E + Responsive (`360px`–`1440px`):** **4/4 scenarios passed**
-- **`k6` Load Tests (localhost):** 1,000 req/min throughput (`500/500` checks passed, `p90 = 3.12ms`) & 100-VU concurrent burst (`1,000/1,000` checks passed in `0.3s`, `0` 5xx errors)
+- **Backend (`vitest` + `supertest` + PostgreSQL 16):** **14 test files passed, 40/40 tests passed**
+- **Frontend (`vitest` + React Testing Library):** **1 test file passed, 5/5 tests passed**
+- **Playwright Browser E2E + Responsive (`360px`–`1440px` + card containment):** **4/4 scenarios passed**
+- **`k6` Load Tests (localhost):** 1,000 req/min throughput (`500/500` checks passed, `p90 = 2.14ms`, `p95 = 154.75ms`) & 100-VU concurrent burst (`1,000/1,000` checks passed in `1.6s` at `611.24 req/s`, `0` 5xx errors)
+- **Dependency Audit (`npm audit`):** `12` advisories total (`4 moderate, 6 high, 2 critical` in dev-only `vitest`/`tinypool`); runtime-only `--omit=dev` has `9` advisories (`0 critical`), documented with mitigations in [SECURITY_REPORT.md](docs/security/SECURITY_REPORT.md)
 
 ---
 
 ## Known Limitations & Live Deployment Status
 
 - **Live Cloud Deployment:** Verified end-to-end locally against PostgreSQL 16.13 and Chrome; external free-tier deployment (Vercel/Render/Neon) requires account credentials and is documented step-by-step in [DEPLOYMENT_GUIDE.md](docs/deployment/DEPLOYMENT_GUIDE.md).
+- **Razorpay Live vs Test Mode:** Real Razorpay Checkout & Webhook signature verification are fully wired in the backend and frontend; local/CI runs without merchant API keys use signed HMAC `TEST_MODE` (`/api/payments/test-authorize`, auto-disabled once `RAZORPAY_KEY_ID` and `RAZORPAY_KEY_SECRET` are provided). Live merchant capture has not been executed because merchant keys were not configured in this sandbox.
 - **Redis Local Availability:** Local Windows development ran without a Redis daemon, exercising the authoritative PostgreSQL fallback for brute-force lockout and in-memory rate limiting. Multi-instance horizontal scaling requires provisioning `REDIS_URL`.
 - **Email Delivery:** Runs with safe preview/test transport unless `SMTP_HOST`/`SMTP_USER`/`SMTP_PASS` are configured with a verified sender domain.
-- **QR Camera Scanning:** Headless Chrome lacks a physical webcam, so automated E2E tested the manual fallback verification workflow while camera initialization and error fallback were verified via `html5-qrcode`.
-- **Dependency Advisories:** `npm audit --audit-level=high` reports 12 advisories (primarily dev tooling `vitest`/`tinypool`/`prisma` CLI and major-version upgrades for `nodemailer`/`zod`), documented with runtime mitigations in [SECURITY_REPORT.md](docs/security/SECURITY_REPORT.md).
+- **QR Camera Scanning:** Headless Chrome lacks a physical webcam, so automated E2E tested `/verify-ticket?token=...` deep-link verification and manual fallback check-in, while camera initialization and permission error fallback were wired via `html5-qrcode`. Local `http://localhost` QR links work cleanly in Chrome/Playwright; live smartphone Google Lens scanning across devices requires deploying to a public `HTTPS` `FRONTEND_URL`.
 
 ---
 
@@ -174,6 +180,8 @@ AI-generated code was never accepted blindly; every layer was verified against r
 2. Diagnosed and resolved a `dotenv` `#` inline-comment truncation bug in local `seed:admin` configuration.
 3. Caught invalid nested `<button>`-inside-`<Link>` HTML5 markup via Playwright strict accessibility locator checks and refactored `Button.tsx` to export `buttonClasses` for semantic `<Link>` styling.
 4. Discovered an E2E category-filter race and duplicate test data via Playwright failure traces and visual screenshot inspection, then fixed `EventImage` eager loading and test cleanup.
+5. Visually inspected `10-security-poster.png` and discovered an SVG single-line `<text>` heading overflowing across card borders (`"Argon2id + HttpOnly Cookies"`); replaced the raster/SVG embed on `/security` with a semantic Tailwind multi-column grid (`min-w-0`, `break-words`) plus Playwright bounding-box containment checks across `360px`–`1440px`.
+6. Caught PostgreSQL `55P04` enum-commit ordering errors during migration deployment and split enum extensions into a preceding migration file so both `vyora_dev` and `vyora_test` migrate cleanly from scratch.
 
 ### Reflection & Impact on Workflow
 Using AI accelerated boilerplate creation (Prisma schema, Tailwind design tokens, test scaffolding) while freeing time to focus on critical concurrency invariants (`SELECT ... FOR UPDATE`), CSRF/cookie security boundaries, and real browser QA. Requiring Red-Green-Refactor execution and real tool verification kept the workflow disciplined and caught subtle integration bugs early.

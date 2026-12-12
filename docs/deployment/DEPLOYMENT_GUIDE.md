@@ -11,7 +11,8 @@ VYORA separates static frontend hosting from the Node.js API and PostgreSQL data
 ### Production Environment Checklist
 - Generate distinct 64-char random hex secrets for `JWT_ACCESS_SECRET`, `JWT_REFRESH_SECRET`, and `QR_SIGNING_SECRET`.
 - Set `NODE_ENV=production`, `COOKIE_SECURE=true`, and `COOKIE_SAME_SITE=none` (if frontend and backend are on different domains) or `lax` (if behind a shared domain/reverse proxy).
-- Set `ALLOWED_ORIGINS` strictly to your deployed HTTPS frontend origin(s) (never `*`).
+- Set `ALLOWED_ORIGINS` strictly to your deployed HTTPS frontend origin(s) (never `*`), and `FRONTEND_URL` to your deployed SPA URL (so QR mobile verification links resolve to `https://<your-domain>/verify-ticket?token=...`).
+- **Razorpay Test / Live Configuration:** Leave `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, and `RAZORPAY_WEBHOOK_SECRET` unset ONLY for local sandboxed HMAC `TEST_MODE` simulation (`/api/payments/test-authorize` is automatically disabled whenever Razorpay keys are configured). Set `RAZORPAY_KEY_ID` (`rzp_test_...` or `rzp_live_...`), `RAZORPAY_KEY_SECRET`, and `RAZORPAY_WEBHOOK_SECRET` in production/staging to enable real Razorpay Orders API, Checkout modal verification, and webhook signature checks. Set `MAX_TICKETS_PER_BOOKING` only if an explicit per-order cap is desired (blank defaults to available seats).
 - Run `npx --workspace=@vyora/backend prisma migrate deploy` during release before starting `node dist/server.js`.
 - Provision the initial `ADMIN` user via `npm run seed:admin --workspace=@vyora/backend` using secure server-side environment variables.
 
