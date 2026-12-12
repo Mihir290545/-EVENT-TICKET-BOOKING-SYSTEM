@@ -1,7 +1,7 @@
 import { Link } from 'react-router-dom';
 import { ArrowUpRight, QrCode, ShieldCheck, CalendarDays } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
-import { Button } from '../components/ui/Button';
+import { buttonClasses } from '../components/ui/Button';
 import { Badge } from '../components/ui/Badge';
 
 export function LandingPage() {
@@ -25,22 +25,16 @@ export function LandingPage() {
             </p>
             <div className="mt-8 flex flex-wrap items-center gap-4">
               {user ? (
-                <Link to="/events">
-                  <Button variant="primary" size="lg">
-                    Explore Upcoming Events <ArrowUpRight className="h-4 w-4" />
-                  </Button>
+                <Link to="/events" className={buttonClasses({ variant: 'primary', size: 'lg' })}>
+                  Explore Upcoming Events <ArrowUpRight className="h-4 w-4" />
                 </Link>
               ) : (
                 <>
-                  <Link to="/register">
-                    <Button variant="primary" size="lg">
-                      Begin Your Membership <ArrowUpRight className="h-4 w-4" />
-                    </Button>
+                  <Link to="/register" className={buttonClasses({ variant: 'primary', size: 'lg' })}>
+                    Begin Your Membership <ArrowUpRight className="h-4 w-4" />
                   </Link>
-                  <Link to="/login">
-                    <Button variant="outline" size="lg">
-                      Sign In to Explore
-                    </Button>
+                  <Link to="/login" className={buttonClasses({ variant: 'outline', size: 'lg' })}>
+                    Sign In to Explore
                   </Link>
                 </>
               )}

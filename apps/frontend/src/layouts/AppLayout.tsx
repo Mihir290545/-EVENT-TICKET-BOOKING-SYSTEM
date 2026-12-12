@@ -3,7 +3,7 @@ import { Link, NavLink, useNavigate } from 'react-router-dom';
 import { Menu, X, ShieldCheck, Ticket, Compass, User } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
-import { Button } from '../components/ui/Button';
+import { Button, buttonClasses } from '../components/ui/Button';
 
 export function AppLayout({ children }: { children: ReactNode }) {
   const { user, logout } = useAuth();
@@ -73,15 +73,11 @@ export function AppLayout({ children }: { children: ReactNode }) {
               </>
             ) : (
               <>
-                <Link to="/login">
-                  <Button variant="ghost" size="sm">
-                    Sign In
-                  </Button>
+                <Link to="/login" className={buttonClasses({ variant: 'ghost', size: 'sm' })}>
+                  Sign In
                 </Link>
-                <Link to="/register">
-                  <Button variant="primary" size="sm">
-                    Create Account
-                  </Button>
+                <Link to="/register" className={buttonClasses({ variant: 'primary', size: 'sm' })}>
+                  Create Account
                 </Link>
               </>
             )}
@@ -139,15 +135,19 @@ export function AppLayout({ children }: { children: ReactNode }) {
                 </>
               ) : (
                 <div className="mt-2 flex flex-col gap-2">
-                  <Link to="/login" onClick={() => setMobileOpen(false)}>
-                    <Button variant="outline" size="sm" className="w-full">
-                      Sign In
-                    </Button>
+                  <Link
+                    to="/login"
+                    onClick={() => setMobileOpen(false)}
+                    className={buttonClasses({ variant: 'outline', size: 'sm', className: 'w-full' })}
+                  >
+                    Sign In
                   </Link>
-                  <Link to="/register" onClick={() => setMobileOpen(false)}>
-                    <Button variant="primary" size="sm" className="w-full">
-                      Create Account
-                    </Button>
+                  <Link
+                    to="/register"
+                    onClick={() => setMobileOpen(false)}
+                    className={buttonClasses({ variant: 'primary', size: 'sm', className: 'w-full' })}
+                  >
+                    Create Account
                   </Link>
                 </div>
               )}

@@ -1,6 +1,6 @@
 import cookieParser from 'cookie-parser';
 import cors from 'cors';
-import express, { type Express } from 'express';
+import express, { type Express, type NextFunction, type Request, type Response } from 'express';
 import helmet from 'helmet';
 import { pinoHttp } from 'pino-http';
 import swaggerUi from 'swagger-ui-express';
@@ -84,7 +84,18 @@ export function createApp(): Express {
   });
 
   app.use('/api', createHealthRouter());
-  app.use('/api/docs', swaggerUi.serve, swaggerUi.setup(openApiSpec));
+  app.use(
+    '/api/docs',
+    (_req: Request, res: Response, next: NextFunction) => {
+      res.setHeader(
+        'Content-Security-Policy',
+        "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'; object-src 'none'",
+      );
+      next();
+    },
+    swaggerUi.serve,
+    swaggerUi.setup(openApiSpec),
+  );
   app.use('/api/auth', createAuthRouter());
   app.use('/api/events', createEventRouter());
   app.use('/api/bookings', createBookingRouter());

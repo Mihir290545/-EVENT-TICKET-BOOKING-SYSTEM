@@ -43,9 +43,9 @@ export function EventImage({
     <img
       src={src}
       alt={alt}
-      loading="lazy"
+      loading="eager"
       onError={() => setFailed(true)}
-      className={`object-cover ${className}`}
+      className={`bg-sage-light object-cover ${className}`}
     />
   );
 }

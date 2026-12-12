@@ -25,11 +25,13 @@ logs/
 npm-debug.log*
 .pgdata/
 
-# Testing & Playwright artifacts (committed evidence lives under docs/)
+# Testing & Playwright artifacts (committed evidence lives under docs/screenshots and docs/test-reports/videos)
 test-results/
 playwright-report/
 blob-report/
 playwright/.cache/
+docs/test-reports/playwright-artifacts/
+docs/test-reports/playwright-html/
 
 # OS & Editor
 .DS_Store

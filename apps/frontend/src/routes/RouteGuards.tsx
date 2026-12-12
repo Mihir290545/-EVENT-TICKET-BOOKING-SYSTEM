@@ -3,7 +3,7 @@ import { Navigate, useLocation } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { EmptyState, LoadingState } from '../components/ui/States';
 import { Link } from 'react-router-dom';
-import { Button } from '../components/ui/Button';
+import { buttonClasses } from '../components/ui/Button';
 
 export function ProtectedRoute({ children }: { children: ReactNode }) {
   const { user, loading } = useAuth();
@@ -39,8 +39,8 @@ export function AdminRoute({ children }: { children: ReactNode }) {
           title="Administrator Access Required"
           description="This studio section is restricted to VYORA event administrators."
           action={
-            <Link to="/events">
-              <Button variant="primary">Return to Events</Button>
+            <Link to="/events" className={buttonClasses({ variant: 'primary' })}>
+              Return to Events
             </Link>
           }
         />
