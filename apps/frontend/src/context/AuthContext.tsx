@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
-import { apiRequest } from '../services/api';
+import { apiRequest, clearInMemoryAuth } from '../services/api';
 import type { ApiUser } from '../types/api';
 
 interface AuthContextValue {
@@ -54,6 +54,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     try {
       await apiRequest('/auth/logout', { method: 'POST' }, false);
     } finally {
+      clearInMemoryAuth();
       setUser(null);
     }
   }, []);

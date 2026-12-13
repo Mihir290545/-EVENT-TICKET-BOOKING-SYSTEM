@@ -18,7 +18,9 @@ import { useToast } from '../context/ToastContext';
 import { buttonClasses } from '../components/ui/Button';
 
 const API_DOCS_URL = (() => {
-  const base = import.meta.env.VITE_API_BASE_URL ?? '/api';
+  const base =
+    import.meta.env.VITE_API_BASE_URL ??
+    (import.meta.env.PROD ? 'https://vyora-backend-lpt6.onrender.com/api' : '/api');
   if (base.startsWith('http')) {
     return `${base.replace(/\/api\/?$/, '')}/api/docs`;
   }

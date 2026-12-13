@@ -53,6 +53,7 @@ export async function register(req: Request, res: Response): Promise<void> {
   res.status(201).json({
     user: session.user,
     accessToken: session.accessToken,
+    csrfToken: session.csrfToken,
   });
 }
 
@@ -65,6 +66,7 @@ export async function login(req: Request, res: Response): Promise<void> {
   res.status(200).json({
     user: session.user,
     accessToken: session.accessToken,
+    csrfToken: session.csrfToken,
   });
 }
 
@@ -78,6 +80,7 @@ export async function refresh(req: Request, res: Response): Promise<void> {
   res.status(200).json({
     user: session.user,
     accessToken: session.accessToken,
+    csrfToken: session.csrfToken,
   });
 }
 
@@ -90,7 +93,8 @@ export async function logout(req: Request, res: Response): Promise<void> {
 
 export async function getMe(req: Request, res: Response): Promise<void> {
   const user = await authService.getUserProfile(req.user!.id);
-  res.status(200).json({ user });
+  const csrfToken = typeof req.cookies?.vyora_csrf === 'string' ? req.cookies.vyora_csrf : undefined;
+  res.status(200).json({ user, ...(csrfToken ? { csrfToken } : {}) });
 }
 
 export async function updateMe(req: Request, res: Response): Promise<void> {

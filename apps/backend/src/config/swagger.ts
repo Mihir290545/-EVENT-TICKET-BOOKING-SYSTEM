@@ -6,7 +6,11 @@ export const openApiSpec = {
     description:
       'RESTful API for VYORA — Event Discovery, Organizer Management, Razorpay Checkout & Verification, and QR Ticket Check-In.',
   },
-  servers: [{ url: '/api', description: 'API Base Path' }],
+  servers: [
+    { url: '/api', description: 'Current Server (/api)' },
+    { url: 'https://vyora-backend-lpt6.onrender.com/api', description: 'Production API (Render)' },
+    { url: 'http://localhost:4000/api', description: 'Local Development API' },
+  ],
   components: {
     securitySchemes: {
       bearerAuth: { type: 'http', scheme: 'bearer', bearerFormat: 'JWT' },
